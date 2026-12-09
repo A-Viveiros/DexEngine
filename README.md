@@ -62,10 +62,16 @@ and per-hand notes: [docs/datasets.md](docs/datasets.md) · [docs/hands.md](docs
 ```bash
 git lfs install && git lfs pull
 # the retargeting environment
-python -m venv .venv && .venv/bin/pip install -e ".[retarget]"
+
+# includes fixes for chumpy setup bug
+python3 -m venv .venv  
+source .venv/bin/activate
+pip3 install --no-build-isolation "chumpy @ git+https://github.com/mattloper/chumpy.git@580566eafc9ac68b2614b64d6f7aaa84eebb70da"
+pip3 install -e ".[retarget,test]"
+
 # the robot and hand files
-python -m dexengine.robots.vendor fetch --data-root <data root>
-python -m dexengine.robots.vendor build --data-root <data root>
+python3 -m dexengine.robots.vendor fetch --data-root <data root>
+python3 -m dexengine.robots.vendor build --data-root <data root>
 ```
 
 Stages 2–4 also need Isaac Lab; the MANO models and four shipped inputs are downloaded separately. Every step:
