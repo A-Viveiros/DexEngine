@@ -1,6 +1,6 @@
 # Inspire F1: como os DoF atravessam o pipeline
 
-Estado a 11 dez. 2026 · Camada 1 do [PLAN.md](../PLAN.md) · branch `v0.6-anvil`
+Estado a 14 dez. 2026 · Camada 1 do [PLAN.md](../PLAN.md) · branch `v0.6-anvil`
 
 A F1 tem **6 motores e 12 juntas**: 4 dedos com 1 motor e 2 juntas cada, e o polegar com 2 motores e 4 juntas. As 4 mãos suportadas têm 20 a 22 juntas, todas atuadas (Sharpa Wave 22, XHand Pro 21, Wuji 2 20, DG-5F-S 20, pelos ficheiros em `configs/robots/hands/`). Não há uma "conversão" de DoF a escrever. O retargeting segue as **pontas dos dedos**, não ângulos de junta, e o código já tem uma representação para mãos acopladas. Faltam ligar 5 sítios que hoje recusam uma mão acoplada, e confirmar 1 que pode falhar em silêncio.
 
@@ -16,7 +16,7 @@ Nas mãos atuais, motores = juntas, por isso o código assume em vários sítios
 
 ## As juntas da F1: quais têm motor e quais são acopladas
 
-Valores da RH56F1 antiga que ficaram no código ([arm_ik_term.py:207-251](../dexengine/rl/tasks/mdp/actions/arm_ik_term.py#L207-L251), [clock.py:56](../dexengine/rl/tasks/mdp/trajectory/clock.py#L56)). Confirmar no URDF novo.
+Valores da RH56F1 antiga que ficaram no código ([arm_ik_term.py:207-251](../dexengine/rl/tasks/mdp/actions/arm_ik_term.py#L207-L251), [clock.py:56](../dexengine/rl/tasks/mdp/trajectory/clock.py#L56)). **Confirmados a 14 dez. 2026 no URDF interno** (secção "URDF da F1"): mesmas razões, offset 0, nomes com prefixo `right_`/`left_` (sem `hand_`).
 
 | Coluna do qpos | Junta | Tipo | Regra |
 | --- | --- | --- | --- |
@@ -101,13 +101,59 @@ O código ainda tem valores da RH56F1 original:
 
 **Risco:** estes valores entram sempre que um campo chega `None`. Com a F1, um campo por ligar não dá erro, corre com os números antigos e parece certo. Precisa de um teste rápido (sem GPU) que confirme que, para a F1, nenhum destes defaults é usado.
 
-## Quando chegar o URDF e as meshes
+## URDF da F1: `ardia-robotics` (verificado a 14 dez. 2026)
 
-1. Contar as juntas e ler cada `<mimic>`: junta dependente, junta que a move, `multiplier`, `offset`. Comparar com as razões antigas.
-2. Ver os nomes das juntas e dos links: têm prefixo `right_`/`left_`? Há URDF esquerdo?
-3. Formato das meshes: na Spark o Isaac Sim 5.1 não importa OBJ (PLAN.md, secção Máquinas).
-4. Escrever `configs/robots/hands/inspire_f1.yaml` e o mount `rby1+inspire_f1.yaml` (`provisional: true`).
-5. `stages.py --register --dry-run` e `hand_rig.py --dry-run`: devem parar no bloqueio 1, o que confirma o diagnóstico.
+**Onde está.** Repositório da empresa `datamentors/ardia-robotics`, branch `dev`: `packages/description/inspire_rh56f1_{right,left}_description/urdf/RH56F1_{R,L}.urdf`. Entrou a 10 nov. 2026 com o PR #163 (adaptador de controlo da Inspire, Toni Fernandes). Exportado do SolidWorks. Meshes em STL, fora do git, no bucket S3 público da empresa (`scripts/fetch_assets.sh`). `package.xml`: MIT; as meshes vêm do CAD da Inspire, por isso não entram no nosso git. Manual da mão no mesmo repo: `docs/inspire-rh56f1/rh56f1-user-manual-{en,zh}.pdf` (a versão inglesa tem tabelas de registos mal traduzidas).
+
+**Decisão (14 dez. 2026).** Não temos a mão física. A cinemática deste URDF (topologia, razões, geometria) é a referência, por ser o modelo que o adaptador da empresa usa com a mão real. Não vale para os valores de enchimento abaixo.
+
+| Verificação | Resultado |
+| --- | --- |
+| Juntas | 12 revolute, 14 fixas; 6 com motor, 6 `<mimic>`. Bate com o manual ("Total number of joints 12, DOF 6"). O "18 juntas" de um retalhista está errado |
+| `<mimic>` | `thumb_3` = 1,2953 × `thumb_2`; `thumb_4` = 1,1608479 × `thumb_2` (direto à `thumb_2`, já multiplicado); `{index,middle,ring,little}_2` = 1,1545 × `_1`. **Offset 0 em todas**: a F1 não precisa de `coupling_offsets` (só o URDF da RH56DFX tinha) |
+| Esquerda vs direita | Espelho: dedos iguais ao 0,1 mm; ponta do polegar aberto difere ~4 mm |
+| Carregamento no MuJoCo 3.4.0 | Compila: 12 juntas, 27 meshes, 0,708 kg, **0 restrições** (ignora `<mimic>`, como já se sabia) |
+| Acoplamento imposto no MuJoCo | Com 6 `<equality><joint>` o MuJoCo segue as razões ao 0,001°. Com a rigidez por defeito (`solref` 0,02) a dependente fica até 6° fora da razão; o rig precisa de restrições rígidas |
+| Colisões | Palma e bases dos dedos sobrepõem-se já com a mão aberta (excluir esses pares no rig). Os 4 dedos não se tocam entre si. Com todos os motores fechados ao mesmo tempo, o polegar entra até 16 mm no indicador e no médio: postura inválida, não erro do URDF |
+| Zero e sentido | O adaptador faz ângulo = (`max_finger_angles` − registo) × 0,1°: 0 = mão aberta, cresce a fechar. Igual ao URDF |
+| Massa | 0,708 kg (estimativa do CAD); o manual não a dá; as fichas dizem 620 g |
+
+**Limites dos motores: o URDF passa a gama real.**
+
+| Motor | Gama real (registos do adaptador = manual, Tab. 35) | URDF | Diferença |
+| --- | --- | --- | --- |
+| Dedos (`*_1`) | 1740 − 900 → 84,0° | 87,6° | +3,6° |
+| Flexão do polegar (`thumb_2`) | 1350 − 1100 → 25,0° | 27,2° | +2,2° |
+| Rotação do polegar (`thumb_1`) | 1800 − 600 → 120,0° | 120,0° | 0 |
+
+O DexEngine tira os limites das juntas do URDF do fabricante tal como está; o HandSpec não tem um campo para os apertar, e o `vendor fetch` não edita ficheiros. Por agora aceitam-se os do URDF (o erro é ~4 % da gama e o RL respeita a gama da referência). Se for preciso, o caminho é uma cópia corrigida do URDF com a origem anotada.
+
+**Valores de enchimento.** Esforço 1 e velocidade 2 em todas as juntas, e 0 a 3,14 rad nas dependentes. O adaptador não os lê (a mão real controla força e velocidade no seu firmware), por isso nunca precisaram de estar certos. No DexEngine o simulador usa-os: declarar `vendor_urdf_limit_placeholder: {finger_effort: 1, finger_velocity: 2}` no YAML da mão (como a DG-5F-S e a Wuji 2) e pôr em `finger_effort` e `finger_velocity` valores do manual (força de agarrar >10 N nos dedos e >15 N no polegar), com a fonte ao lado.
+
+**Razões provisórias (decidido a 14 dez. 2026).** As razões dos `<mimic>` são uma aproximação linear de um mecanismo de barras e não foram medidas na mão real. Usam-se como estão, marcadas como provisórias no YAML da F1 e nos testes (os testes verificam que o código aplica a razão declarada, não que ela é a da mão). Um erro aqui não aparece no erro de retargeting (o IK ajusta-se ao modelo, certo ou errado); aparece só na passagem para o robô real. Sensibilidade: falange distal do indicador com 40 mm; um erro de 0,05 na razão desloca a ponta ~3 mm com o dedo fechado (84°).
+
+A medição faz-a o Gonçalo quando estiver com a mão: comandar o indicador e o polegar em 5 posições (registos 1740…900 e 1350…1100), ler `ANGLE_ACT`, fotografar de lado e medir o ângulo da distal em relação à proximal (a mão não tem sensor nas juntas acopladas). Aceita-se a razão a ±0,05. **Prazo: antes de escalar para lá dos 64 clips** e antes do replay em open loop no Anvil, porque mudar a razão obriga a regenerar os dados da F1.
+
+**Busca do URDF.** O `vendor fetch` trabalha com repositórios públicos (`kind: github` em `configs/robots/vendor/sources.yaml`); o `ardia-robotics` é privado. As meshes vêm do bucket público. Falta decidir como o `vendor` obtém os dois URDF.
+
+## Ordem de implementação da opção A (decidida a 14 dez. 2026)
+
+Faz-se noutra sessão, numa branch nova a partir de `v0.6-anvil` (por exemplo `feat/anvil-f1-coupled-hand`). Um passo de cada vez; cada um fecha com os seus testes rápidos antes do seguinte.
+
+| # | Passo | Feito quando |
+| --- | --- | --- |
+| 0 | Ambiente de retargeting (`.venv`, `pip install -e ".[retarget,test]"`) e `pytest tests` na branch sem alterações | Linha de base dos testes registada |
+| 1 | Campo novo no HandSpec: as 12 juntas por ordem do URDF. Opcional, vazio = `finger_joint_names_right`, para não tocar nos 4 YAML existentes. Sem offsets (a F1 tem offset 0) | Testes do loader: mãos atuais iguais; F1 com 12 juntas e 6 acopladas |
+| 2 | `configs/robots/hands/inspire_f1.yaml` (com `vendor_urdf_limit_placeholder`) e URDF/meshes da F1 copiados à mão para `data/_stage/inspire_f1/` (o `ardia-robotics` é privado; a entrada `vendor` resolve-se depois). O loader exige um mount por mão, por isso entra já um `rby1+inspire_f1.yaml` mínimo, `provisional: true` | `stages.py --register --dry-run` para no bloqueio 1 |
+| 3 | Bloqueio 5, trajectory manager (`arm_ik.py:293`): o mais pequeno | Teste rápido do layout de dedos |
+| 4 | Bloqueio 1, rig (`hand_rig.py`): atuadores nas 6, `<equality><joint>` **rígidas** nas 6 dependentes, exclusão dos pares palma/base dos dedos; e reimpor a razão depois do `project()` do IK | `hand_rig.py --dry-run` passa; teste: dependente = razão × fonte |
+| 5 | Bloqueio 2, reparação f0: `QPOS_LAYOUT` derivado do campo novo | — |
+| 6 | Bloqueios 3 e 4 (placement) e `finger_velocity_vector` a dar 12 velocidades | — |
+| 7 | **Mount e RB-Y1 + F1 no MuJoCo**: medir/estimar o mount, `merge.py rby1+inspire_f1`, abrir o URDF fundido no MuJoCo e ver como fica | Imagem do RB-Y1 + F1 guardada |
+| 8 | USD no Isaac (`build_robot_usd.py`, na Spark ou na workstation) e confirmar `PhysxMimicJointAPI` nas 6 dependentes (ponto 6) | — |
+| 9 | Teste de que, para a F1, nenhum default da RH56F1 antiga é usado | — |
+
+Ferramentas de visualização e as verificações deste estudo: `~/Work/Datamentors/f1-mujoco/` (fora do git).
 
 ## URDF candidato visto a 11 dez. 2026: `rh56dfx_description`
 
@@ -124,10 +170,9 @@ O código ainda tem valores da RH56F1 original:
 - Esforço 10 e velocidade 2 iguais em todas as juntas (valores de preenchimento). Massa total 0,349 kg.
 - Meshes em STL (servem na Spark). O código é MIT, mas o README diz que as meshes derivam do CAD da Inspire e "remain subject to Inspire Robotics' terms of use": não as pôr no git; buscá-las pelo mecanismo `vendor`.
 
-Serve para desenvolver e testar a opção A enquanto não há URDF da F1. Não serve como modelo da F1.
+Já não é preciso para a F1 (o URDF interno chegou); pode servir para testar `coupling_offsets` se um dia houver uma mão com offset. Não serve como modelo da F1.
 
 ## Documentação desatualizada encontrada
 
 - [docs/hands.md](../docs/hands.md) diz que registar uma mão não exige código. Isso vale para mãos totalmente atuadas.
 - O passo 7 de `hands.md` e a nota 2.1 do quadro mandam correr `tests/core/test_registries.py`. O ficheiro foi apagado na v0.4 (`038fbb9`).
-- O [PLAN.md](../PLAN.md) dá 12 DoF à XHand ("valor da XHand-1"). A XHand Pro do repo tem 21 juntas, todas atuadas (`configs/robots/hands/xhand_pro.yaml`).
