@@ -1,0 +1,117 @@
+# Correr o pipeline com a Inspire F1
+
+Guia para pôr o DexEngine a correr com a mão **Inspire RH56F1 (F1)** montada no RB-Y1, desde uma máquina limpa.
+Vai sendo atualizado a cada etapa da integração (branch `f1-coupled-hand`, a partir de `v0.6-anvil`).
+O plano completo está em [`plans/inspire-f1-dof.md`](../../plans/inspire-f1-dof.md).
+
+## Estado
+
+| Passo | O quê | Estado |
+| --- | --- | --- |
+| 0 | Ambiente de retargeting e verificação das 4 mãos do upstream | Feito |
+| 1.1 | Ficheiros da F1 em `data/_stage/inspire_f1/`, com os limites dos motores da mão real | Feito |
+| 1.2–1.5 | A F1 registada no DexEngine (ficha da mão, mount, prior) | Por fazer |
+| 2–9 | Rig, IK, URDF combinado, reparação f0, colocação, RL, USD, comparação com a XHand | Por fazer |
+
+Enquanto a etapa 1.5 não estiver feita, o DexEngine ainda não reconhece a F1. Os passos abaixo só preparam a máquina.
+
+## A F1 em resumo
+
+A F1 tem **12 articulações e 6 motores**. Cada dedo tem um motor na base (`*_1`) e uma articulação acoplada (`*_2`)
+que roda 1,1545 vezes o motor. O polegar tem dois motores (`thumb_1` roda, `thumb_2` dobra) e duas acopladas
+(`thumb_3` = 1,2953 × `thumb_2`, `thumb_4` = 1,1608 × `thumb_2`). As 4 mãos do upstream não têm acopladas, por isso o
+código precisa de alterações para a aceitar.
+
+## Pré-requisitos
+
+- Linux, Python 3.12, git.
+- Acesso ao repositório privado da empresa `datamentors/ardia-robotics` (branch `dev`). É de lá que vêm o URDF e as
+  formas 3D da F1. **Nada disso entra neste repositório**: o fork é público e as formas 3D vêm do CAD da Inspire.
+
+## Passo 0: ambiente e ficheiros das mãos do upstream
+
+No checkout do DexEngine. Se o shell tiver o ROS carregado, o `PYTHONPATH` dele contamina a venv: corre tudo com o
+`PYTHONPATH` vazio.
+
+```bash
+unset PYTHONPATH
+python3 -m venv .venv
+.venv/bin/pip install setuptools
+.venv/bin/pip install --no-build-isolation "chumpy @ git+https://github.com/mattloper/chumpy.git@580566eafc9ac68b2614b64d6f7aaa84eebb70da"
+.venv/bin/pip install -e ".[retarget,test]"
+
+# robô e mãos do upstream (descarregados dos repositórios públicos dos fabricantes, com sha256)
+.venv/bin/python -m dexengine.robots.vendor fetch --data-root "$PWD" --only rby1,sharpa_wave,dg5f_s,wuji2,wuji2_body,xhand_pro,zed_mini
+.venv/bin/python -m dexengine.robots.vendor check --data-root "$PWD"    # tem de dar problems=0
+.venv/bin/python -m dexengine.robots.vendor build --data-root "$PWD"    # rigs + URDF combinados (CPU)
+```
+
+Porque é que o chumpy é instalado à parte: o `setup.py` dele precisa do `distutils` (que o Python 3.12 já não traz;
+o `setuptools` repõe-no) e do `pip`, e nenhum dos dois existe no ambiente isolado que o pip cria para construir
+pacotes.
+
+**Verificação:** os rigs refeitos têm de ter a mesma impressão digital (hash) que o upstream registou em
+`dexengine/core/layout/registry.py` (`RETARGET_HAND_ASSETS`). Se baterem, estamos a construir exatamente o mesmo
+que os autores. Repete-se depois de cada alteração nossa, para provar que as 4 mãos não mudaram.
+
+```bash
+.venv/bin/python - <<'EOF'
+from dexengine.core import paths as P
+from dexengine.core.layout import registry as R
+for n, a in R.RETARGET_HAND_ASSETS.items():
+    h = P.data_layout.asset_hash(str(P.hand_rig_dir(n)))
+    print(n, "OK" if h == a.sha256_xml3 else "DIFERENTE")
+EOF
+```
+
+## Passo 1.1: ficheiros da F1
+
+```bash
+# 1. clone do repositório da empresa e formas 3D (vêm de um bucket S3 público da empresa)
+git clone -b dev https://github.com/datamentors/ardia-robotics.git ~/ardia-robotics
+cd ~/ardia-robotics && bash scripts/fetch_assets.sh inspire_rh56f1_right_description inspire_rh56f1_left_description
+
+# 2. cópia para o DexEngine, com os limites corrigidos
+cd <checkout do DexEngine>
+scripts/anvil/stage_inspire_f1.sh ~/ardia-robotics
+```
+
+O script [`stage_inspire_f1.sh`](stage_inspire_f1.sh):
+
+1. confirma que o URDF e as formas 3D da empresa são os que verificámos (sha256). Se a empresa tiver mudado algum
+   ficheiro, para sem escrever nada;
+2. copia os pacotes direito e esquerdo para `data/_stage/inspire_f1/` (pasta ignorada pelo git);
+3. corrige os limites dos motores (tabela abaixo);
+4. confirma que a cópia corrigida é igual byte a byte à de referência (sha256).
+
+### Porque corrigimos os limites
+
+O URDF da empresa deixa os motores ir mais longe do que a mão real:
+
+| Motor | URDF da empresa | Mão real | Na nossa cópia |
+| --- | --- | --- | --- |
+| Base dos 4 dedos (`index/middle/ring/little_1`) | 87,6° | 84° | 84° |
+| Flexão do polegar (`thumb_2`) | 27,2° | 25° | 25° |
+| Rotação do polegar (`thumb_1`) | 120° | 120° | 120° (sem mudança) |
+
+Os valores da mão real vêm da gama de registos do adaptador de controlo da empresa, que bate com o manual da RH56F1
+(Tab. 35). O retargeting corta os ângulos pelos limites do URDF, e o simulador do RL também os usa. Com os limites
+do URDF, a referência podia pedir posturas que a mão real não faz, sobretudo com a mão bem fechada. Os limites das
+articulações acopladas não mudam (vão de 0 a 3,14 rad e nunca são os que travam).
+
+Decidido a 15 dez. 2026. Os limites entram na impressão digital do rig: mudá-los depois obriga a refazer tudo o que
+já tiver sido gerado com a F1.
+
+| Ficheiro | sha256 do original (ardia-robotics `e08ecce4`) | sha256 da nossa cópia |
+| --- | --- | --- |
+| `RH56F1_R.urdf` | `ac4faf5d…` | `dc2ed745…` |
+| `RH56F1_L.urdf` | `4abbba57…` | `f9909e2a…` |
+
+## Onde fica cada coisa
+
+| O quê | Onde | No git? |
+| --- | --- | --- |
+| venv de retargeting | `.venv/` | Não |
+| Ficheiros dos fabricantes das 4 mãos | `data/_stage/<mão>/` e `assets/robots/` | Não (receita: `configs/robots/vendor/`) |
+| Ficheiros da F1 | `data/_stage/inspire_f1/inspire_rh56f1_{right,left}_description/` | Não (receita: este script) |
+| Rigs gerados | `assets/robots/hands/<mão>/mjcf/{right,left,bimanual}.xml` | Não (só o `retarget_prior.yaml`) |
