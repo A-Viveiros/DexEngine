@@ -263,22 +263,25 @@ def _prefix_side(base, side, spec_joints, palm_host):
     return spec_joints, palm_host
 
 
-def _add_actuators(root, side, base, spec_joints):
-    """Six base actuators, then one position actuator per HandSpec joint; the compiled joint order must equal the spec
-    order. Returns the compiled finger joints."""
+def _add_actuators(root, side, base, spec_joints, order_joints):
+    """Six base actuators, then one position actuator per HandSpec motor joint; the compiled joint order must equal
+    ``order_joints`` (every finger joint, = ``spec_joints`` for a hand without coupled joints). Returns the compiled
+    finger joints."""
     # actuators: 6 base first (hand-tracker contract), then the spec's joints
     actuator = ET.SubElement(root, "actuator")
     TPL.add_base_actuators(actuator, side)
     mjcf_joints = [j.get("name") for j in base.iter("joint")][6:]
-    missing = [j for j in spec_joints if j not in mjcf_joints]
+    missing = [j for j in order_joints if j not in mjcf_joints]
     if missing:
         raise ValueError(f"HandSpec joints absent from the compiled MJCF: {missing}")
     # The order is checked too: the contract is HandSpec joint order = dataset qpos order (after the 6 virtual wrist
     # DoFs). Checking only the subset would pass a wrong order and route finger values silently to other joints.
-    if mjcf_joints != spec_joints:
+    # Anvil: a coupled hand (Inspire F1) declares that order in finger_joint_order_right; the motors alone are not it.
+    if mjcf_joints != order_joints:
         raise ValueError(
-            f"HandSpec finger_joint_names_right order differs from the compiled MJCF joint order — "
-            f"spec {spec_joints[:4]}… vs mjcf {mjcf_joints[:4]}… (length {len(spec_joints)} vs {len(mjcf_joints)})"
+            f"HandSpec finger joint order (finger_joint_order_right, else finger_joint_names_right) differs from the "
+            f"compiled MJCF joint order — spec {order_joints[:4]}… vs mjcf {mjcf_joints[:4]}… "
+            f"(length {len(order_joints)} vs {len(mjcf_joints)})"
         )
     for j in spec_joints:
         ET.SubElement(actuator, "position", {"name": f"{j}_position", "joint": j})
@@ -362,9 +365,12 @@ def build(
 
     worldbody.append(base)
 
-    spec_joints, palm_host = _prefix_side(base, side, spec_joints, palm_host)
+    # Anvil: the full finger joint order (motors + coupled) gets the same side renaming as the motors.
+    order_joints = [_vname(n) for n in spec.finger_joint_order_right]
+    named, palm_host = _prefix_side(base, side, spec_joints + order_joints, palm_host)
+    spec_joints, order_joints = named[: len(spec_joints)], named[len(spec_joints) :]
 
-    mjcf_joints = _add_actuators(root, side, base, spec_joints)
+    mjcf_joints = _add_actuators(root, side, base, spec_joints, order_joints or spec_joints)
 
     print(
         f"  [{side}] bodies {len(surviving)} (URDF links {len(urdf.links)}), "
