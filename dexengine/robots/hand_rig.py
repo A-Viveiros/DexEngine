@@ -288,6 +288,36 @@ def _add_actuators(root, side, base, spec_joints, order_joints):
     return mjcf_joints
 
 
+# Anvil: coupled joints (URDF <mimic>, which MuJoCo ignores) are held to their motor by a near-rigid joint equality.
+# solref = MuJoCo's floor at the retargeting IK step (2 × H_STEP 0.01 s; a smaller time constant is clamped to it).
+# solimp near 1 = near-rigid. Measured on the Inspire F1 in an IK-like solve (contacts and actuation off, fingertips
+# pulled to targets the coupled hand cannot reach): the default solimp (0.9 0.95) let a coupled joint drift up to 30°
+# with the hand closed at its limits; this one kept it ≤ 0.16°, stable.
+_COUPLING_SOLREF = "0.02 1"
+_COUPLING_SOLIMP = "0.999 0.9999 0.001 0.5 2"
+
+
+def _add_couplings(root, coupled_joints, source_joints, ratios):
+    """One near-rigid ``<equality><joint>`` per HandSpec coupled joint: coupled = ratio × source (offset 0). Writes
+    nothing for a hand without coupled joints, so its rig file is unchanged."""
+    if not coupled_joints:
+        return
+    equality = ET.SubElement(root, "equality")
+    for dep, src, ratio in zip(coupled_joints, source_joints, ratios, strict=True):
+        ET.SubElement(
+            equality,
+            "joint",
+            {
+                "name": f"{dep}_coupling",
+                "joint1": dep,
+                "joint2": src,
+                "polycoef": f"0 {ratio} 0 0 0",
+                "solref": _COUPLING_SOLREF,
+                "solimp": _COUPLING_SOLIMP,
+            },
+        )
+
+
 def _build_from_vendor_mjcf(hand, side, spec, vend, rig_root, dry_run) -> pathlib.Path | None:
     """The rig from the vendor's own MJCF (rig/from_mjcf.py); the robot body stays URDF-built."""
     import mujoco
@@ -365,17 +395,24 @@ def build(
 
     worldbody.append(base)
 
-    # Anvil: the full finger joint order (motors + coupled) gets the same side renaming as the motors.
+    # Anvil: the full finger joint order and the coupled joints get the same side renaming as the motors.
     order_joints = [_vname(n) for n in spec.finger_joint_order_right]
-    named, palm_host = _prefix_side(base, side, spec_joints + order_joints, palm_host)
-    spec_joints, order_joints = named[: len(spec_joints)], named[len(spec_joints) :]
+    coupled_joints = [_vname(n) for n in spec.coupled_joint_names_right]
+    named, palm_host = _prefix_side(base, side, spec_joints + order_joints + coupled_joints, palm_host)
+    n_motor, n_order = len(spec_joints), len(order_joints)
+    spec_joints, order_joints, coupled_joints = (
+        named[:n_motor],
+        named[n_motor : n_motor + n_order],
+        named[n_motor + n_order :],
+    )
 
     mjcf_joints = _add_actuators(root, side, base, spec_joints, order_joints or spec_joints)
+    _add_couplings(root, coupled_joints, [spec_joints[i] for i in spec.coupling_source_idx], spec.coupling_ratios)
 
     print(
         f"  [{side}] bodies {len(surviving)} (URDF links {len(urdf.links)}), "
         f"meshes {len(mesh_rename)}, joints {len(mjcf_joints)}, "
-        f"actuators {6 + len(spec_joints)}"
+        f"actuators {6 + len(spec_joints)}" + (f", couplings {len(coupled_joints)}" if coupled_joints else "")
     )
     return _report_placement_and_write(
         palm_link, palm_host, palm_pos, palm_off, spec, placed, dry_run, out_dir, side, hand, copies, root, vend["out"]
