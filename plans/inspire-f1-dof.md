@@ -1,6 +1,6 @@
 # Inspire F1: como os DoF atravessam o pipeline
 
-Estado a 14 dez. 2026 · Camada 1 do [PLAN.md](../PLAN.md) · branch `v0.6-anvil`
+Estado a 16 dez. 2026 · Camada 1 do [PLAN.md](../PLAN.md) · branch `f1-coupled-hand` (a partir de `v0.6-anvil`) · ordem de implementação revista a 14 dez. 2026 (secção "Ordem de implementação")
 
 A F1 tem **6 motores e 12 juntas**: 4 dedos com 1 motor e 2 juntas cada, e o polegar com 2 motores e 4 juntas. As 4 mãos suportadas têm 20 a 22 juntas, todas atuadas (Sharpa Wave 22, XHand Pro 21, Wuji 2 20, DG-5F-S 20, pelos ficheiros em `configs/robots/hands/`). Não há uma "conversão" de DoF a escrever. O retargeting segue as **pontas dos dedos**, não ângulos de junta, e o código já tem uma representação para mãos acopladas. Faltam ligar 5 sítios que hoje recusam uma mão acoplada, e confirmar 1 que pode falhar em silêncio.
 
@@ -9,7 +9,7 @@ A F1 tem **6 motores e 12 juntas**: 4 dedos com 1 motor e 2 juntas cada, e o pol
 | Número | Valor na F1 | Onde o código o usa | Campo do HandSpec |
 | --- | --- | --- | --- |
 | Motores (DoF atuados) | 6 | Ação da política, observação dos dedos, ganhos e limites de esforço | `finger_joint_names_right` (`n_fingers`) |
-| Juntas | 12 | Rig de retargeting, qpos do NPZ (`hand_qpos_dim` = 6 + 12 = 18), articulação no Isaac, gravação | Por criar: lista das 12 juntas por ordem do URDF |
+| Juntas | 12 | Rig de retargeting, qpos do NPZ (`hand_qpos_dim` = 6 + 12 = 18), articulação no Isaac, gravação | `finger_joint_order_right` (criado no passo 1): as 12 juntas por ordem do URDF |
 | Pontas de dedo | 5 | Alvos do retargeting e recompensas de contacto | `tip_body_names_right` |
 
 Nas mãos atuais, motores = juntas, por isso o código assume em vários sítios que `hand_qpos_dim = 6 + n_fingers`. Na F1 dá 18 ≠ 12, e é aí que as coisas partem.
@@ -86,7 +86,7 @@ Decidida a 11 dez. 2026: altera-se o código. **Um campo novo no HandSpec com as
 
 A opção C tem uso como **passo de diagnóstico** antes de A. Regista a F1 sem acoplamento e corre mount, merge, USD, reach map e render sem tocar em código. Separa os problemas de geometria e assets dos problemas de acoplamento. Os dados que produz não servem para treino.
 
-**Custo de manutenção.** O campo novo obriga a declará-lo nos 4 YAML existentes, porque o loader recusa uma chave em falta. A alternativa é um default (vazio = igual a `finger_joint_names_right`), que toca no loader. Qualquer das duas é uma edição pequena e localizada.
+**Custo de manutenção (decidido a 14 dez. 2026).** O campo novo, `finger_joint_order_right`, entra nos 4 YAML existentes como `[]` (= igual a `finger_joint_names_right`), porque o loader recusa uma chave em falta ([typed_spec.py:135-137](../dexengine/core/typed_spec.py#L135-L137)). O loader não muda. Uma função precisa em 2 ou mais sítios vai para [helpers.py](../dexengine/core/hands/helpers.py), onde o upstream já põe as derivadas do HandSpec; não se cria um módulo novo à partida.
 
 ## Restos da F1 antiga: referência e risco
 
@@ -126,7 +126,7 @@ O código ainda tem valores da RH56F1 original:
 | Flexão do polegar (`thumb_2`) | 1350 − 1100 → 25,0° | 27,2° | +2,2° |
 | Rotação do polegar (`thumb_1`) | 1800 − 600 → 120,0° | 120,0° | 0 |
 
-O DexEngine tira os limites das juntas do URDF do fabricante tal como está; o HandSpec não tem um campo para os apertar, e o `vendor fetch` não edita ficheiros. Por agora aceitam-se os do URDF (o erro é ~4 % da gama e o RL respeita a gama da referência). Se for preciso, o caminho é uma cópia corrigida do URDF com a origem anotada.
+O DexEngine tira os limites das juntas do URDF do fabricante tal como está; o HandSpec não tem um campo para os apertar, e o `vendor fetch` não edita ficheiros. A diferença não é só ~4 %: no `thumb_2` são 2,2/25 = 8,8 % da gama, e a IK corta pelos limites do URDF ([model.py:267-272](../dexengine/retarget/ik/model.py#L267-L272)), por isso a referência podia pedir ângulos que a mão real não faz. **Decidido a 15 dez. 2026: cópia corrigida para 84°/25°**, feita por [`scripts/anvil/stage_inspire_f1.sh`](../scripts/anvil/stage_inspire_f1.sh) (verifica o sha256 do original e da cópia). Os limites entram no hash do rig: mudá-los depois obriga a regenerar tudo o que já tiver sido gerado com a F1.
 
 **Valores de enchimento.** Esforço 1 e velocidade 2 em todas as juntas, e 0 a 3,14 rad nas dependentes. O adaptador não os lê (a mão real controla força e velocidade no seu firmware), por isso nunca precisaram de estar certos. No DexEngine o simulador usa-os: declarar `vendor_urdf_limit_placeholder: {finger_effort: 1, finger_velocity: 2}` no YAML da mão (como a DG-5F-S e a Wuji 2) e pôr em `finger_effort` e `finger_velocity` valores do manual (força de agarrar >10 N nos dedos e >15 N no polegar), com a fonte ao lado.
 
@@ -134,24 +134,70 @@ O DexEngine tira os limites das juntas do URDF do fabricante tal como está; o H
 
 A medição faz-a o Gonçalo quando estiver com a mão: comandar o indicador e o polegar em 5 posições (registos 1740…900 e 1350…1100), ler `ANGLE_ACT`, fotografar de lado e medir o ângulo da distal em relação à proximal (a mão não tem sensor nas juntas acopladas). Aceita-se a razão a ±0,05. **Prazo: antes de escalar para lá dos 64 clips** e antes do replay em open loop no Anvil, porque mudar a razão obriga a regenerar os dados da F1.
 
-**Busca do URDF.** O `vendor fetch` trabalha com repositórios públicos (`kind: github` em `configs/robots/vendor/sources.yaml`); o `ardia-robotics` é privado. As meshes vêm do bucket público. Falta decidir como o `vendor` obtém os dois URDF.
+**Busca do URDF.** O `vendor fetch` trabalha com repositórios públicos (`kind: github` em `configs/robots/vendor/sources.yaml`); o `ardia-robotics` é privado. As meshes vêm do bucket público. Resolvido a 15 dez. 2026 sem mexer no `vendor`: [`scripts/anvil/stage_inspire_f1.sh`](../scripts/anvil/stage_inspire_f1.sh) copia de um clone local para `data/_stage/inspire_f1/` (fora do git), corrige os limites e verifica o sha256. Instruções em [`scripts/anvil/README.md`](../scripts/anvil/README.md).
 
-## Ordem de implementação da opção A (decidida a 14 dez. 2026)
+## Achados da revisão (14 dez. 2026)
 
-Faz-se noutra sessão, numa branch nova a partir de `v0.6-anvil` (por exemplo `feat/anvil-f1-coupled-hand`). Um passo de cada vez; cada um fecha com os seus testes rápidos antes do seguinte.
+**Os 6 bloqueios acima estão certos** (linhas confirmadas na `v0.6-anvil`), mais [helpers.py:61-64](../dexengine/core/hands/helpers.py#L61-L64) (`finger_velocity_vector`). Faltam estes:
 
-| # | Passo | Feito quando |
-| --- | --- | --- |
-| 0 | Ambiente de retargeting (`.venv`, `pip install -e ".[retarget,test]"`) e `pytest tests` na branch sem alterações | Linha de base dos testes registada |
-| 1 | Campo novo no HandSpec: as 12 juntas por ordem do URDF. Opcional, vazio = `finger_joint_names_right`, para não tocar nos 4 YAML existentes. Sem offsets (a F1 tem offset 0) | Testes do loader: mãos atuais iguais; F1 com 12 juntas e 6 acopladas |
-| 2 | `configs/robots/hands/inspire_f1.yaml` (com `vendor_urdf_limit_placeholder`) e URDF/meshes da F1 copiados à mão para `data/_stage/inspire_f1/` (o `ardia-robotics` é privado; a entrada `vendor` resolve-se depois). O loader exige um mount por mão, por isso entra já um `rby1+inspire_f1.yaml` mínimo, `provisional: true` | `stages.py --register --dry-run` para no bloqueio 1 |
-| 3 | Bloqueio 5, trajectory manager (`arm_ik.py:293`): o mais pequeno | Teste rápido do layout de dedos |
-| 4 | Bloqueio 1, rig (`hand_rig.py`): atuadores nas 6, `<equality><joint>` **rígidas** nas 6 dependentes, exclusão dos pares palma/base dos dedos; e reimpor a razão depois do `project()` do IK | `hand_rig.py --dry-run` passa; teste: dependente = razão × fonte |
-| 5 | Bloqueio 2, reparação f0: `QPOS_LAYOUT` derivado do campo novo | — |
-| 6 | Bloqueios 3 e 4 (placement) e `finger_velocity_vector` a dar 12 velocidades | — |
-| 7 | **Mount e RB-Y1 + F1 no MuJoCo**: medir/estimar o mount, `merge.py rby1+inspire_f1`, abrir o URDF fundido no MuJoCo e ver como fica | Imagem do RB-Y1 + F1 guardada |
-| 8 | USD no Isaac (`build_robot_usd.py`, na Spark ou na workstation) e confirmar `PhysxMimicJointAPI` nas 6 dependentes (ponto 6) | — |
-| 9 | Teste de que, para a F1, nenhum default da RH56F1 antiga é usado | — |
+| # | Onde | Problema | Silencioso? |
+| --- | --- | --- | --- |
+| N1 | [repair_cfg.py:187-199](../dexengine/retarget/f0/repair_cfg.py#L187-L199) (`HandCfg.expand`) | `NotImplementedError` para qualquer mão acoplada. O bloqueio 2 tem duas partes | Não |
+| N2 | [self_pen.py:185,190-193](../dexengine/placement/collision/self_pen.py#L185-L193), [f0_pen.py:219](../dexengine/placement/gate/f0_pen.py#L219), [wrist_shift.py:377](../dexengine/placement/repair/wrist_shift.py#L377), por arrasto [cross_sets.py:156](../dexengine/placement/collision/cross_sets.py#L156) | As réguas de colisão só preenchem as 6 juntas; as dependentes ficam no neutro (falange esticada). `body_joints` trata-as como juntas do corpo | **Sim** |
+| N3 | [arm_ik_term.py:229](../dexengine/rl/tasks/mdp/actions/arm_ik_term.py#L229) (`except Exception`), [arm_ik_kinematics.py:222](../dexengine/rl/tasks/mdp/actions/arm_ik_kinematics.py#L222) | Se os nomes acoplados não baterem com o USD, corre sem acoplamento. Os alvos das dependentes não têm efeito (Kp = Kd = 0). O comentário de `arm_ik_term.py:209` está errado | **Sim** |
+| N4 | [robot.py:392](../dexengine/rl/tasks/scene/robot.py#L392) (grupo `*_mimic`) | Sem limites próprios: as dependentes herdam do URDF velocidade 2 rad/s e esforço 1. A dependente anda a 1,2953 × a fonte | Talvez (depende do PhysX) |
+| N5 | [sites.py:67,96](../dexengine/robots/rig/sites.py#L67) | Teste de espelho com tolerância de 1 mm. Medido: origem do `thumb_4` a 4,85 mm, ponta do polegar a 4,12 mm. Um `palm_site_offset` ≠ 0 faz falhar o rig esquerdo | Não |
+| N6 | `core/layout/registry.py` (`RETARGET_HAND_ASSETS`), `core/hand_looks.py`, `record/text/order.py:22`, `configs/rl/arm_plant_rby1.yaml:12`, `core/floating.py:40` | Tabelas por mão a editar, haja ou não acoplamento | — |
+| N7 | [input_fp.py:32](../dexengine/retarget/input_fp.py#L32) (`SOLVE_VERSION`) | A alteração à IK tem de ser um no-op para as mãos sem acoplamento e não pode mexer no `SOLVE_VERSION`. As `<equality>` vão para os 3 ficheiros do rig (`right`, `left`, `bimanual`), porque a cena é `MjSpec.from_file(rig_file)` ([compose.py:153](../dexengine/retarget/scene/compose.py#L153)) | — |
+
+Mais factos que contam:
+
+- **Dependência invertida na ordem antiga:** a reparação f0 morre sem URDF combinado ([repair_cfg.py:171](../dexengine/retarget/f0/repair_cfg.py#L171)), e a colocação também o lê. O `merge.py rby1+inspire_f1` vem logo a seguir ao rig e à IK, não no fim.
+- **Não há suite de testes do upstream** (apagada na v0.4, `038fbb9`). O teste de regressão das mãos atuais é refazer os 4 rigs e comparar com `RETARGET_HAND_ASSETS` (precisa do `vendor fetch`, não de GPU). `arm_ik.py` e `arm_ik_term.py` importam o `isaaclab` no topo, por isso só se testam no ambiente Isaac.
+- **A IK corre com contactos desligados** ([model.py:174](../dexengine/retarget/ik/model.py#L174)). Excluir os pares palma/base dos dedos serve para a reparação f0 e para os testes de penetração. **Não** excluir os pares polegar–dedos.
+- **O `mimic.py` já não cria a `PhysxMimicJointAPI`** ([mimic.py:1-5](../dexengine/robots/usd/mimic.py#L1-L5)): o acoplamento no Isaac depende só do importador. O `merge.py` copia as juntas inteiras, por isso os `<mimic>` chegam ao URDF combinado.
+- **As plantas ligam-se sozinhas** quando existem os ficheiros ([sysid_default.py:36-42](../dexengine/rl/launch/sysid_default.py#L36-L42)). A F1 treina com as suas: `configs/rl/finger_plant_inspire_f1.yaml` pela mesma regra da XHand e `inspire_f1` em `identified_with_hand` de `arm_plant_rby1.yaml`.
+- **`ARM_REACH`** ([torso_split.py:52](../dexengine/placement/collision/torso_split.py#L52)) é o maior alcance entre as mãos registadas. Confirmar que a F1 não o ultrapassa, senão muda a Camada 0.
+
+## Critérios da Camada 1
+
+A Camada 0 é o upstream tal como veio (v0.6); a Camada 1 é esta branch. As nossas alterações têm de ser um no-op para as 4 mãos do upstream.
+
+**Correção (todos têm de passar):**
+
+1. NPZ da stage 1: |dependente − razão × fonte| < 0,5° em todos os frames das 12 juntas acopladas (6 por lado).
+2. Réguas de colisão da colocação (`self_pen`, `f0_pen`, `cross_sets`) usam as 12 juntas, não as 6.
+3. USD: `PhysxMimicJointAPI` nas 12 dependentes. No Isaac, ao comandar a fonte, a dependente segue a razão a < 1° e não bate no limite de velocidade.
+4. Para a F1, nenhum valor por defeito da RH56F1 antiga é usado ([arm_ik_term.py:207-251](../dexengine/rl/tasks/mdp/actions/arm_ik_term.py#L207-L251), [clock.py:56](../dexengine/rl/tasks/mdp/trajectory/clock.py#L56)).
+5. XHand na nossa branch = XHand na Camada 0: hashes dos rigs das 4 mãos iguais a `RETARGET_HAND_ASSETS` e uma amostra da stage 1 da XHand igual byte a byte.
+
+**Rendimento e custo** (os mesmos 64 clips, ≥2 seeds, contra a XHand da Camada 0):
+
+| Medida | Passa | Passa com investigação | Para e reporta |
+| --- | --- | --- | --- |
+| Clips aceites no fim (fim a fim), F1 / XHand | ≥ 0,5 | 0,3 a 0,5 | < 0,3 |
+| GPU-min por clip aceite, F1 / XHand | ≤ 2 | 2 a 3 | > 3 |
+
+Os rácios por etapa só servem de diagnóstico. Na zona "investigação", a comparação 2×2 — (RB-Y1, flutuante) × (XHand, F1), cada mão com as suas plantas — diz se a perda vem da mão ou do braço. O limiar é generoso de propósito: no paper (Tab. S4, v0.1) as 4 mãos de 20 a 22 juntas acabam a menos de ~6 % umas das outras, e a F1 tem 3,5× menos DoF. Com 64 clips (~26 aceites para a XHand) o rácio tem incerteza de ±0,2: só se detetam falhas grosseiras. Juízo de valor, confiança baixa-média, ancorado em números da v0.1.
+
+## Ordem de implementação (revista a 14 dez. 2026)
+
+Substitui a ordem de 14 dez. 2026 desta secção (que punha o URDF combinado no passo 7, depois da reparação f0 que precisa dele). Branch `f1-coupled-hand`, a partir de `v0.6-anvil`. Um passo de cada vez; cada um fecha com as suas verificações antes do seguinte, e cada passo é um commit. Como correr cada passo: [`scripts/anvil/README.md`](../scripts/anvil/README.md).
+
+| # | Passo | Ficheiros principais | Feito quando | Estado |
+| --- | --- | --- | --- | --- |
+| 0 | Ambiente de retargeting (`.venv`, `pip install -e ".[retarget]"` + `pytest ruff`, chumpy primeiro). `vendor fetch` das 4 mãos. Teste de regressão: refazer os 4 rigs e comparar hashes | — | Os 4 hashes batem | Feito |
+| 1 | **Trazer a F1 para o repo:** URDF e meshes copiados para `data/_stage/inspire_f1/` com os limites reais. Campo `finger_joint_order_right` no HandSpec e validação, `[]` nos 4 YAML. `inspire_f1.yaml`, mount `rby1+inspire_f1.yaml` (`provisional`), `retarget_prior.yaml` | `scripts/anvil/`, `core/hands/spec.py`, `configs/robots/hands/*.yaml`, `configs/robots/mounts/` | O loader carrega 5 mãos; `paths --what combo-ids` mostra `rby1_inspire_f1`; `hand_rig.py inspire_f1 --dry-run` para no bloqueio 1 | Feito (16 dez.) |
+| 2 | Rig (bloqueio 1): atuadores nas 6 juntas, `<equality>` rígidas nas 6 dependentes (3 ficheiros), exclusões palma/base, decisão sobre o `palm_site_offset` (N5). Registar o hash | `robots/hand_rig.py`, `robots/rig/*`, `core/layout/registry.py` | `hand_rig.py` passa; os 4 hashes antigos não mudam; teste: dependente = razão × fonte | **A seguir** |
+| 3 | IK: repor a razão depois do `project()`, no-op para as outras mãos e sem mexer no `SOLVE_VERSION` (N7). Stage 1 em poucos clips (CPU) | `retarget/ik/model.py` | Critério de correção 1 nesses clips; stage 1 da XHand igual | |
+| 4 | URDF combinado `merge.py rby1+inspire_f1` e inspeção no MuJoCo; confirmar o mount e o `ARM_REACH` | (nenhum código) | Imagem guardada; `<mimic>` presentes | |
+| 5 | Reparação f0: `QPOS_LAYOUT` derivado do campo novo e `HandCfg.expand` (N1) | `retarget/f0/repair_cfg.py` | f0 corre nos clips de teste | |
+| 6 | Colocação: bloqueios 3 e 4, `finger_velocity_vector` com 12 valores, sítios N2 | `placement/collision/*`, `placement/gate/f0_pen.py`, `placement/repair/wrist_shift.py`, `core/hands/helpers.py` | Critério de correção 2; stage 2 (parte CPU) nos clips de teste | |
+| 7 | RL, configuração: bloqueio 5, caminho silencioso N3, `finger_plant_inspire_f1.yaml`, `identified_with_hand`, `rl_recipe` | `rl/tasks/cfg/arm_ik.py`, `rl/tasks/mdp/actions/arm_ik_term.py`, `configs/rl/*` | Critério de correção 4 (no ambiente Isaac) | |
+| 8 | USD na workstation e acoplamento no Isaac (bloqueio 6, N4) | `scripts/build_robot_usd.py` | Critério de correção 3 | |
+| 9 | 64 clips, Camada 0 contra Camada 1, critérios acima; depois a F1 flutuante (`core/floating.py:40`, bake do USD flutuante) | — | Tabela de resultados | |
+
+Fica para a Camada 2 / stage 4: `HandLook` (`core/hand_looks.py`), `SOURCE_HANDS` (`record/text/order.py:22`).
 
 Ferramentas de visualização e as verificações deste estudo: `~/Work/Datamentors/f1-mujoco/` (fora do git).
 
