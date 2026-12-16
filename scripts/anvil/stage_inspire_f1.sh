@@ -11,6 +11,15 @@
 #     control adapter's register range, = the RH56F1 user manual, Tab. 35). The retargeting IK clips at the URDF
 #     limits, so the copy carries the real range. Nothing else changes: the coupled (mimic) joints keep their limits.
 #
+# Left thumb (decided 2026-12-16, see scripts/anvil/README.md): the left vendor URDF is the Y-mirror of the right one
+#     (palm and four fingers within 0.4 mm) except the thumb. Fitting each left thumb mesh, Y-mirrored, onto the right
+#     one: thumb_1 matches, the thumb_2 part is rotated 7.42 deg about the thumb_2 joint axis, thumb_3 and thumb_4 are
+#     only shifted 6.1 mm (the thumb_3 joint origin in the thumb_2 frame is rotated 7.42 deg: right (-29.155, 38.69) mm,
+#     left (33.907, 34.601) mm, same 48.4 mm length). Which side matches the real hand is not known; the right one is
+#     taken as the reference, so the copy rotates the left thumb_2 joint frame by +7.4196 deg about its axis and the
+#     left thumb_3 joint frame back by the same angle. Result: left = mirror of right within 0.8 mm at the thumb
+#     joints and tip over the whole thumb_1 x thumb_2 range. Joint axes, limits and meshes are unchanged.
+#
 # Usage:  scripts/anvil/stage_inspire_f1.sh <ardia-robotics clone> [data root]
 #   The clone must hold the meshes (run its scripts/fetch_assets.sh first). Data root defaults to this checkout.
 #   A source that differs from the checked one stops the script before anything is written.
@@ -34,11 +43,14 @@ declare -A SRC_MESHES=(
 )
 declare -A STAGED_URDF=(
   [right]=dc2ed745aaf7e61288822dfbbfdadf99fd5ac32fa87d7e320d08352f9f694947
-  [left]=f9909e2ad5b1619bc70e00578ae6cdd03dc34eef6c8778af2ff143ccc60da231
+  [left]=33aee01d3e96e5105bca1ddccdfd4244261452c36471d02cc73382e398ea4e36
 )
 # upper= values: vendor (87.6 deg, 27.2 deg) → real hand (84 deg = radians(84), 25 deg = radians(25)).
 readonly FINGER_UPPER_SRC=1.5285593588966337 FINGER_UPPER_REAL=1.4660765716752369
 readonly THUMB2_UPPER_SRC=0.4745550236172582 THUMB2_UPPER_REAL=0.4363323129985824
+# Left thumb joint frames (rpy = vendor rpy composed with a rotation of +/-0.129496585 rad about the joint's own z axis).
+readonly LEFT_THUMB2_RPY_SRC="1.5707 0 -1.5708" LEFT_THUMB2_RPY_FIX="1.57069919 -0.129496584 -1.57078746"
+readonly LEFT_THUMB3_RPY_SRC="0 0 0" LEFT_THUMB3_RPY_FIX="0 0 -0.129496585"
 
 sha() { sha256sum "$1" | cut -c1-64; }
 meshes_sha() { (cd "$1" && sha256sum -- * | sha256sum | cut -c1-64); }
@@ -65,9 +77,14 @@ for side in right left; do
   urdf="$TMP/$name/urdf/RH56F1_${side}.urdf"
   mv "$TMP/$name/urdf/${URDF_FILE[$side]}" "$urdf"
   sed -i "s/upper=\"$FINGER_UPPER_SRC\"/upper=\"$FINGER_UPPER_REAL\"/g; s/upper=\"$THUMB2_UPPER_SRC\"/upper=\"$THUMB2_UPPER_REAL\"/g" "$urdf"
+  if [ "$side" = left ]; then
+    # Only inside each joint's own <joint>…</joint> block; the staged sha256 below proves both edits happened.
+    sed -i "/name=\"left_thumb_2_joint\"/,/<\/joint>/ s/rpy=\"$LEFT_THUMB2_RPY_SRC\"/rpy=\"$LEFT_THUMB2_RPY_FIX\"/" "$urdf"
+    sed -i "/name=\"left_thumb_3_joint\"/,/<\/joint>/ s/rpy=\"$LEFT_THUMB3_RPY_SRC\"/rpy=\"$LEFT_THUMB3_RPY_FIX\"/" "$urdf"
+  fi
   [ "$(sha "$urdf")" = "${STAGED_URDF[$side]}" ] || die "staged $side URDF sha256 $(sha "$urdf") ≠ ${STAGED_URDF[$side]}"
 done
 rm -rf "$DEST"
 mv "$TMP" "$DEST"
 trap - EXIT
-echo "$MARK staged $DEST (right + left as urdf/RH56F1_<side>.urdf; finger *_1 upper 84 deg, thumb_2 upper 25 deg; sha256 checked)"
+echo "$MARK staged $DEST (right + left as urdf/RH56F1_<side>.urdf; finger *_1 upper 84 deg, thumb_2 upper 25 deg; left thumb mirrored on the right one; sha256 checked)"

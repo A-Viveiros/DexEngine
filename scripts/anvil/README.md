@@ -88,7 +88,7 @@ O script [`stage_inspire_f1.sh`](stage_inspire_f1.sh):
 2. copia os pacotes direito e esquerdo para `data/_stage/inspire_f1/` (pasta ignorada pelo git), com o URDF de cada
    lado renomeado para `RH56F1_right.urdf` / `RH56F1_left.urdf` (a ficha da mão nomeia os dois lados com um só
    molde `{side}`);
-3. corrige os limites dos motores (tabela abaixo);
+3. corrige os limites dos motores (tabela abaixo) e o polegar esquerdo (secção a seguir);
 4. confirma que a cópia corrigida é igual byte a byte à de referência (sha256).
 
 ### Porque corrigimos os limites
@@ -112,7 +112,32 @@ já tiver sido gerado com a F1.
 | Ficheiro | sha256 do original (ardia-robotics `e08ecce4`) | sha256 da nossa cópia |
 | --- | --- | --- |
 | `RH56F1_R.urdf` → `RH56F1_right.urdf` | `ac4faf5d…` | `dc2ed745…` |
-| `RH56F1_L.urdf` → `RH56F1_left.urdf` | `4abbba57…` | `f9909e2a…` |
+| `RH56F1_L.urdf` → `RH56F1_left.urdf` | `4abbba57…` | `33aee01d…` |
+
+### Porque corrigimos o polegar esquerdo
+
+O URDF esquerdo da empresa é o espelho do direito na palma e nos 4 dedos (diferença < 0,4 mm), mas não no polegar: com
+os motores a 0, a ponta do polegar esquerdo fica ~6 mm ao lado de onde o espelho a põe. Encaixando cada peça 3D do
+polegar esquerdo (espelhada) na direita:
+
+| Peça | Para coincidir com a direita |
+| --- | --- |
+| `thumb_1` | já coincide |
+| `thumb_2` | rodar 7,42° à volta do eixo da junta `thumb_2` |
+| `thumb_3`, `thumb_4` | só deslocar 6,1 mm (sem rodar) |
+
+A causa está no URDF: a origem da junta `thumb_3`, no referencial do `thumb_2`, tem o mesmo comprimento dos dois lados
+(48,4 mm) mas está rodada 7,42°. Como a gama do `thumb_2` é só 25°, são ~30 % da gama.
+
+Não sabemos qual dos lados bate com a mão real. **Decidido a 16 dez. 2026: a direita é a referência.** A nossa cópia
+roda o referencial da junta `thumb_2` esquerda +7,42° à volta do próprio eixo (o `thumb_2` e tudo o que vem a seguir
+rodam juntos) e o da `thumb_3` −7,42° (para o `thumb_3` e o `thumb_4` não ficarem tortos). Rodar só o `thumb_2` deixava
+o polegar pior (7,3 mm). Com as duas, a esquerda fica espelho da direita a ≤ 0,8 mm em toda a gama dos dois motores do
+polegar, e o teste de espelho do rig passa (0,36 mm ≤ 1 mm). Eixos, limites e peças 3D não mudam: são 2 linhas do URDF
+(`rpy` das juntas `left_thumb_2_joint` e `left_thumb_3_joint`).
+
+**Por confirmar na mão real:** pôr as duas F1 com os motores do polegar a 0 e fotografar de frente. Se a esquerda real
+for a do URDF da empresa (e não o espelho da direita), esta correção sai e os dados da mão esquerda refazem-se.
 
 ## Passo 1.2: a ordem das 12 juntas na ficha da mão
 
