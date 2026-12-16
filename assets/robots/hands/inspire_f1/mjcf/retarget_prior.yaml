@@ -1,0 +1,9 @@
+# Retarget posture prior for Inspire RH56F1 (spec dir `inspire_f1`) — **DISABLED ON PURPOSE**.
+#
+# The prior cuts the hyperextension branch of hands whose finger joints can bend backwards (wuji, tesollo). The F1
+# has none: all 12 joints are [0, max] with 0 = open (vendor URDF, staged by scripts/anvil/stage_inspire_f1.sh):
+#   · motors thumb_1 [0, 120°] · thumb_2 [0, 25°] · index/middle/ring/little_1 [0, 84°];
+#   · coupled thumb_3/thumb_4/*_2 [0, 3.14 rad], driven by their motor (never past 0 either).
+# ik.py dies without a prior file, so a hand that uses none must say so with a file (same case as xhand_pro).
+# Schema: the `ik.build_prior_conf` docstring — with `enabled: false` **only this one key** is allowed.
+enabled: false

@@ -1,0 +1,135 @@
+# inspire_f1 — hand spec (dexengine.core.embodiment; every HandSpec field is stated). Datamentors Anvil, layer 1.
+#
+# Inspire RH56F1 (F1): 12 revolute joints, 6 motors (linear servos), 6 coupled joints (URDF <mimic>, offset 0).
+# Source: the company's internal URDF, ardia-robotics branch dev, commit e08ecce4 (PR #163),
+# packages/description/inspire_rh56f1_{right,left}_description (URDF sha256 right ac4faf5d… · left 4abbba57…).
+# Not in git (private repository; the meshes come from the Inspire CAD). Staged under data/_stage/inspire_f1/ by
+# scripts/anvil/stage_inspire_f1.sh, which also renames each URDF to RH56F1_<side>.urdf and narrows the motor
+# upper limits to the real hand (finger *_1 87.6° → 84°, thumb_2 27.2° → 25°; staged sha256 right dc2ed745… ·
+# left f9909e2a…). See scripts/anvil/README.md.
+# · Kinematics (topology, mimic ratios, geometry) = the reference, accepted 2026-12-14. The mimic ratios are a linear
+#   fit of a linkage, not yet measured on the real hand: PROVISIONAL until measured, before scaling past 64 clips.
+# · Every joint range is [0, max] (0 = open): no hyperextension → retargeting prior disabled.
+# · All 27 links start with right_/left_.
+
+name: inspire_f1
+# The 6 motors, ACTION order (= their order in finger_joint_order_right).
+finger_joint_names_right:
+- right_thumb_1_joint
+- right_thumb_2_joint
+- right_index_1_joint
+- right_middle_1_joint
+- right_ring_1_joint
+- right_little_1_joint
+finger_joint_group_idx: [0, 0, 1, 2, 3, 4]
+# The 6 coupled joints (URDF <mimic>): coupled = ratio × finger_joint_names_right[source]. thumb_4 mimics thumb_2
+# directly (1.1608479 = 0.8962 × 1.2953, already multiplied in the URDF). PROVISIONAL ratios (see the header).
+coupled_joint_names_right:
+- right_thumb_3_joint
+- right_thumb_4_joint
+- right_index_2_joint
+- right_middle_2_joint
+- right_ring_2_joint
+- right_little_2_joint
+coupling_ratios: [1.2953, 1.1608479, 1.1545, 1.1545, 1.1545, 1.1545]
+coupling_source_idx: [1, 1, 2, 3, 4, 5]
+# Every finger joint in vendor URDF order = the dataset qpos columns 6..17 (column 11 = index_2).
+finger_joint_order_right:
+- right_thumb_1_joint
+- right_thumb_2_joint
+- right_thumb_3_joint
+- right_thumb_4_joint
+- right_index_1_joint
+- right_index_2_joint
+- right_middle_1_joint
+- right_middle_2_joint
+- right_ring_1_joint
+- right_ring_2_joint
+- right_little_1_joint
+- right_little_2_joint
+# 18 — 6 virtual wrist + 12 finger joints
+hand_qpos_dim: 18
+# Distal links (the coupled ones). The fixed *_tip links below them merge into them in the rig; their joint origins
+# give fingertip_site_offsets.
+tip_body_names_right:
+- right_thumb_4
+- right_index_2
+- right_middle_2
+- right_ring_2
+- right_little_2
+# Palm FK body = rig root = vendor URDF root `right_base_link`: origin = centre of the bottom mounting face (measured
+# on base_link.STL: z min 0, flat disc of radius 24.5 mm).
+palm_fk_body_right: right_base_link
+# RB-Y1 arm links are link_right_arm_*, which do not start with right_ — only hand bodies match.
+contact_body_regex_right: right_.*
+urdf_subtree_root: '{side}_base_link'
+mount_face_to_root: 0.0
+urdf_palm_frame_right: right_base_link
+palm_frame_offset_pos: [0.0, 0.0, 0.0]
+# 0 until the rig exists (step 2): the palm site registration measures it, and the left/right mirror check of the rig
+# builder (1 mm tolerance) must pass with it.
+palm_site_offset: [0.0, 0.0, 0.0]
+palm_site_mano_frame: []
+# Every joint range contains 0 (0 = open).
+joint_pos_defaults: {}
+vendor_link_prefix: '{side}_'
+display_name: Inspire RH56F1
+vendor_urdf: data/_stage/inspire_f1/inspire_rh56f1_{side}_description/urdf/RH56F1_{side}.urdf
+vendor_meshes: data/_stage/inspire_f1/inspire_rh56f1_{side}_description/meshes
+merge_source: {}
+vendor_mjcf: ''
+rig_palm_site: []
+rig_capsule_distal_start: 0.0
+rig_capsule_middle: false
+retarget_dirname: inspire_f1
+abduction_joint_regex: ''
+finger_gains: from_effort_cap
+finger_armature: null
+finger_friction: null
+# Motor caps from the RH56F1 user manual — the vendor URDF <limit> is a placeholder (effort 1, velocity 2 on all 12
+# joints). PROVISIONAL until measured on the real hand; first read by stage-2 retiming (velocity) and the RL (both).
+# Effort (N·m) = manual gripping force (Table 1: four fingers > 10 N, thumb > 15 N) × |d fingertip / d motor angle|
+# from the URDF, open hand, coupled joints moving with their ratios (thumb_1 74.4 · thumb_2 201.0 · index 119.0 ·
+# middle 125.5 · ring 119.0 · little 103.9 mm/rad). Varies with posture.
+finger_effort:
+  .*_thumb_1_joint$: 1.115
+  .*_thumb_2_joint$: 3.014
+  .*_index_1_joint$: 1.19
+  .*_middle_1_joint$: 1.255
+  .*_ring_1_joint$: 1.19
+  .*_little_1_joint$: 1.039
+# Velocity (rad/s) = motor range / 1 s: the manual's one stated point (2.5.8: speed register 2000 → 1000 ms for a full
+# no-load stroke). Not extrapolated to the register maximum (4000). thumb_1 120° · thumb_2 25° · fingers 84°.
+finger_velocity:
+  .*_thumb_1_joint$: 2.0944
+  .*_thumb_2_joint$: 0.4363
+  .*_(index|middle|ring|little)_1_joint$: 1.4661
+finger_effort_peak_scale: 1.0
+vendor_fingertip_force_n: 10.0
+finger_velocity_peak_scale: 1.0
+vendor_close_repetition_hz: null
+finger_velocity_peak_scale_overrides: {}
+vendor_urdf_limit_placeholder:
+  finger_effort: 1.0
+  finger_velocity: 2.0
+# Fingertip = origin of the vendor fixed joint `*_tip_joint` in the distal link. The left vendor URDF is not a sign
+# mirror of the right one at the tips (z flips on the four fingers; the thumb's x flips and differs by 0.7 mm), so
+# the left side has its own keys. The rig builder checks both sides against the pad geometry (step 2).
+fingertip_site_offsets:
+  right_thumb_4: [-0.017405, 0.025196, 0.0068001]
+  right_index_2: [0.0049188, 0.039631, 0.006]
+  right_middle_2: [0.0059647, 0.042512, 0.0060998]
+  right_ring_2: [0.0049188, 0.039631, 0.006]
+  right_little_2: [0.0051203, 0.032544, 0.0059927]
+  left_thumb_4: [0.016676, 0.025314, 0.0067577]
+  left_index_2: [0.0049188, 0.039631, -0.006]
+  left_middle_2: [0.0059647, 0.042512, -0.0060998]
+  left_ring_2: [0.0049188, 0.039631, -0.006]
+  left_little_2: [0.0051203, 0.032544, -0.0063511]
+# Measured on the staged vendor URDF colliders (rig.sites.pad_gap): far-end gap 1.47–2.03 mm · lateral 1.02–2.30 mm
+# (max: left thumb), left/right difference ≤ 0.38 mm → 2.30 + 1 → 3.5 mm. Check-only.
+fingertip_pad_lateral_max_m: 0.0035
+sim_finger_limits: vendor
+sim_finger_hyperext_allow_deg: null
+# RL recipe: none until step 7 (RL configuration).
+rl_recipe: null

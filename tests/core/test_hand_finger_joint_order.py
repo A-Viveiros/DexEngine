@@ -71,6 +71,15 @@ def test_upstream_hands_state_an_empty_order(hand: str) -> None:
     assert spec.hand_qpos_dim == 6 + spec.n_fingers
 
 
+def test_inspire_f1_yaml_loads() -> None:
+    """configs/robots/hands/inspire_f1.yaml: 6 motors, 6 coupled joints, 12 joints in URDF order, 18 qpos columns."""
+    spec = HAND_REGISTRY["inspire_f1"]
+    assert spec.finger_joint_names_right == F1_MOTORS
+    assert spec.coupled_joint_names_right == F1_COUPLED
+    assert spec.finger_joint_order_right == F1_ORDER
+    assert spec.hand_qpos_dim == 18
+
+
 def test_f1_like_spec_is_accepted() -> None:
     """12 joints in URDF order, the 6 motors in action order, 6 + 12 qpos columns."""
     spec = f1_like_spec()

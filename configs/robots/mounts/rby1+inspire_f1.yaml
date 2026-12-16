@@ -1,0 +1,18 @@
+# rby1 + inspire_f1 — mount spec (dexengine.core.embodiment). Inspire RH56F1 — provisional. Datamentors Anvil, layer 1.
+# No RB-Y1 + F1 exists: this pairing is simulation only (layer 1 compares it with RB-Y1 + XHand Pro). The origin of the
+# vendor URDF root `right_base_link` = the centre of the hand's bottom mounting face (measured on base_link.STL: z min
+# 0, flat disc of radius 24.5 mm). Assumed the same as rby1+xhand_pro, so the comparison changes the hand only: adapter
+# thickness 7.5 mm and Ry(pi) (the F1 has the XHand's hand frame convention: fingers +z, thumb +y). The rotation is
+# checked on the merged RB-Y1 + F1 model (step 4).
+arm: rby1
+hand: inspire_f1
+translation:
+  stack: {adapter_thickness: 0.0075}
+rotation:
+  right: [0.0, 0.0, 1.0, 0.0]
+  left: [0.0, 0.0, 1.0, 0.0]
+provisional: true
+provenance: 'Inspire RH56F1: no RB-Y1 mount exists · URDF root origin = bottom mounting face (measured on the mesh) · adapter 7.5 mm·Ry(π) assumed as rby1+xhand_pro'
+assumptions:
+- adapter_thickness=0.0075 m — assumed equal to rby1+xhand_pro (itself the DG-5F-S adapter plate)
+- rotation=Ry(π) · thumb azimuth — assumed the XHand Pro convention (same hand frame axes); check on the merged model

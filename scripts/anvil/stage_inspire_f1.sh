@@ -61,11 +61,13 @@ trap 'rm -rf "$TMP"' EXIT
 for side in right left; do
   name="inspire_rh56f1_${side}_description"
   cp -r "$SRC/$name" "$TMP/$name"
-  urdf="$TMP/$name/urdf/${URDF_FILE[$side]}"
+  # Renamed to RH56F1_<side>.urdf: HandSpec.vendor_urdf names both sides with one {side} template.
+  urdf="$TMP/$name/urdf/RH56F1_${side}.urdf"
+  mv "$TMP/$name/urdf/${URDF_FILE[$side]}" "$urdf"
   sed -i "s/upper=\"$FINGER_UPPER_SRC\"/upper=\"$FINGER_UPPER_REAL\"/g; s/upper=\"$THUMB2_UPPER_SRC\"/upper=\"$THUMB2_UPPER_REAL\"/g" "$urdf"
   [ "$(sha "$urdf")" = "${STAGED_URDF[$side]}" ] || die "staged $side URDF sha256 $(sha "$urdf") ≠ ${STAGED_URDF[$side]}"
 done
 rm -rf "$DEST"
 mv "$TMP" "$DEST"
 trap - EXIT
-echo "$MARK staged $DEST (right + left; finger *_1 upper 84 deg, thumb_2 upper 25 deg; sha256 checked)"
+echo "$MARK staged $DEST (right + left as urdf/RH56F1_<side>.urdf; finger *_1 upper 84 deg, thumb_2 upper 25 deg; sha256 checked)"
