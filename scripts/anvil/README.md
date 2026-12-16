@@ -9,7 +9,7 @@ O plano completo está em [`plans/inspire-f1-dof.md`](../../plans/inspire-f1-dof
 | Passo | O quê | Estado |
 | --- | --- | --- |
 | 0 | Ambiente de retargeting e verificação das 4 mãos do upstream | Feito |
-| 1.1 | Ficheiros da F1 em `data/_stage/inspire_f1/`, com os limites dos motores da mão real | Feito |
+| 1.1 | Ficheiros da F1 em `data/_stage/inspire_f1/`, tal como a empresa os exporta | Feito |
 | 1.2 | Campo `finger_joint_order_right` na ficha das mãos (`HandSpec`), com testes | Feito |
 | 1.3–1.5 | A F1 registada no DexEngine (ficha da mão, mount, prior) | Feito |
 | 2–9 | Rig, IK, URDF combinado, reparação f0, colocação, RL, USD, comparação com a XHand | Por fazer |
@@ -76,7 +76,7 @@ EOF
 git clone -b dev https://github.com/datamentors/ardia-robotics.git ~/ardia-robotics
 cd ~/ardia-robotics && bash scripts/fetch_assets.sh inspire_rh56f1_right_description inspire_rh56f1_left_description
 
-# 2. cópia para o DexEngine, com os limites corrigidos
+# 2. cópia para o DexEngine (só muda o nome dos URDF)
 cd <checkout do DexEngine>
 scripts/anvil/stage_inspire_f1.sh ~/ardia-robotics
 ```
@@ -88,56 +88,42 @@ O script [`stage_inspire_f1.sh`](stage_inspire_f1.sh):
 2. copia os pacotes direito e esquerdo para `data/_stage/inspire_f1/` (pasta ignorada pelo git), com o URDF de cada
    lado renomeado para `RH56F1_right.urdf` / `RH56F1_left.urdf` (a ficha da mão nomeia os dois lados com um só
    molde `{side}`);
-3. corrige os limites dos motores (tabela abaixo) e o polegar esquerdo (secção a seguir);
-4. confirma que a cópia corrigida é igual byte a byte à de referência (sha256).
+3. confirma que a cópia é igual byte a byte ao original (sha256). **O conteúdo dos URDF não é alterado.**
 
-### Porque corrigimos os limites
-
-O URDF da empresa deixa os motores ir mais longe do que a mão real:
-
-| Motor | URDF da empresa | Mão real | Na nossa cópia |
-| --- | --- | --- | --- |
-| Base dos 4 dedos (`index/middle/ring/little_1`) | 87,6° | 84° | 84° |
-| Flexão do polegar (`thumb_2`) | 27,2° | 25° | 25° |
-| Rotação do polegar (`thumb_1`) | 120° | 120° | 120° (sem mudança) |
-
-Os valores da mão real vêm da gama de registos do adaptador de controlo da empresa, que bate com o manual da RH56F1
-(Tab. 35). O retargeting corta os ângulos pelos limites do URDF, e o simulador do RL também os usa. Com os limites
-do URDF, a referência podia pedir posturas que a mão real não faz, sobretudo com a mão bem fechada. Os limites das
-articulações acopladas não mudam (vão de 0 a 3,14 rad e nunca são os que travam).
-
-Decidido a 15 dez. 2026. Os limites entram na impressão digital do rig: mudá-los depois obriga a refazer tudo o que
-já tiver sido gerado com a F1.
-
-| Ficheiro | sha256 do original (ardia-robotics `e08ecce4`) | sha256 da nossa cópia |
-| --- | --- | --- |
-| `RH56F1_R.urdf` → `RH56F1_right.urdf` | `ac4faf5d…` | `dc2ed745…` |
-| `RH56F1_L.urdf` → `RH56F1_left.urdf` | `4abbba57…` | `33aee01d…` |
-
-### Porque corrigimos o polegar esquerdo
-
-O URDF esquerdo da empresa é o espelho do direito na palma e nos 4 dedos (diferença < 0,4 mm), mas não no polegar: com
-os motores a 0, a ponta do polegar esquerdo fica ~6 mm ao lado de onde o espelho a põe. Encaixando cada peça 3D do
-polegar esquerdo (espelhada) na direita:
-
-| Peça | Para coincidir com a direita |
+| Ficheiro | sha256 (ardia-robotics `e08ecce4`), igual na nossa cópia |
 | --- | --- |
-| `thumb_1` | já coincide |
-| `thumb_2` | rodar 7,42° à volta do eixo da junta `thumb_2` |
-| `thumb_3`, `thumb_4` | só deslocar 6,1 mm (sem rodar) |
+| `RH56F1_R.urdf` → `RH56F1_right.urdf` | `ac4faf5d…` |
+| `RH56F1_L.urdf` → `RH56F1_left.urdf` | `4abbba57…` |
 
-A causa está no URDF: a origem da junta `thumb_3`, no referencial do `thumb_2`, tem o mesmo comprimento dos dois lados
-(48,4 mm) mas está rodada 7,42°. Como a gama do `thumb_2` é só 25°, são ~30 % da gama.
+### Limites dos motores e polegar esquerdo: ficam como a empresa os exporta
 
-Não sabemos qual dos lados bate com a mão real. **Decidido a 16 dez. 2026: a direita é a referência.** A nossa cópia
-roda o referencial da junta `thumb_2` esquerda +7,42° à volta do próprio eixo (o `thumb_2` e tudo o que vem a seguir
-rodam juntos) e o da `thumb_3` −7,42° (para o `thumb_3` e o `thumb_4` não ficarem tortos). Rodar só o `thumb_2` deixava
-o polegar pior (7,3 mm). Com as duas, a esquerda fica espelho da direita a ≤ 0,8 mm em toda a gama dos dois motores do
-polegar, e o teste de espelho do rig passa (0,36 mm ≤ 1 mm). Eixos, limites e peças 3D não mudam: são 2 linhas do URDF
-(`rpy` das juntas `left_thumb_2_joint` e `left_thumb_3_joint`).
+Duas diferenças entre o URDF e o que esperávamos foram estudadas e **ficam como estão**, por recomendação da equipa de
+robótica da empresa (16 dez. 2026). Uma versão anterior do script corrigia as duas (commits `46ddeb8` e `06106b3`).
 
-**Por confirmar na mão real:** pôr as duas F1 com os motores do polegar a 0 e fotografar de frente. Se a esquerda real
-for a do URDF da empresa (e não o espelho da direita), esta correção sai e os dados da mão esquerda refazem-se.
+**Limites dos motores.**
+
+| Motor | URDF da empresa (usado) | Gama dos registos do adaptador |
+| --- | --- | --- |
+| Base dos 4 dedos (`index/middle/ring/little_1`) | 87,6° | 84° |
+| Flexão do polegar (`thumb_2`) | 27,2° | 25° |
+| Rotação do polegar (`thumb_1`) | 120° | 120° |
+
+A gama dos registos (adaptador de controlo, manual Tab. 35) está em unidades do atuador; o URDF vem da geometria do
+CAD. Na mão fechada, a diferença entre os dois conjuntos de limites mexe as pontas 2,1 mm (dedos) e 3,6 mm (polegar).
+As velocidades dos motores na ficha da mão usam a gama do URDF.
+
+**Polegar esquerdo.** O URDF esquerdo é o espelho do direito na palma e nos 4 dedos (diferença < 0,4 mm), mas não no
+polegar: a peça `thumb_2` está rodada 7,42° à volta do eixo da junta, e o `thumb_3` e o `thumb_4` ficam deslocados
+6,1 mm (a origem da junta `thumb_3`, no referencial do `thumb_2`, tem o mesmo comprimento dos dois lados, 48,4 mm, mas
+está rodada 7,42°). Fica como desenhado.
+
+**Consequências:**
+- O mount e o `palm_site_offset: [0, 0, 0]` não são afetados: assentam na base (`base_link`), igual dos dois lados.
+- Se, depois do passo 3, a medição do `palm_site_offset` der um valor diferente de 0, o teste de espelho do rig
+  (`robots/rig/sites.py`, 1 mm) falha na mão esquerda por causa do polegar (4,85 mm). Nesse caso a mão esquerda precisa
+  de um valor próprio (campo novo no HandSpec).
+- Os limites e a geometria entram na impressão digital do rig: mudá-los depois obriga a refazer tudo o que já tiver
+  sido gerado com a F1.
 
 ## Passo 1.2: a ordem das 12 juntas na ficha da mão
 
@@ -173,7 +159,7 @@ Valores da ficha que não vêm diretamente do URDF:
 - **Esforço dos motores** (N·m) = força de agarrar do manual (dedos > 10 N, polegar > 15 N) × quanto a ponta anda por
   radiano do motor, com as acopladas a rodar (do URDF, mão aberta). Indicador: 10 N × 119 mm/rad = 1,19 N·m.
 - **Velocidade dos motores** (rad/s) = gama do motor / 1 s, o único ponto que o manual dá (registo 2000 → curso
-  completo em 1000 ms). Base dos dedos 1,47 rad/s.
+  completo em 1000 ms), com a gama do URDF. Base dos dedos 1,53 rad/s.
 - Os valores do URDF (esforço 1, velocidade 2 em todas as juntas) são enchimento, declarados em
   `vendor_urdf_limit_placeholder`. Esforço, velocidade e razões das acopladas são **provisórios** até se medirem na
   mão real.

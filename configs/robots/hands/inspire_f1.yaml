@@ -4,9 +4,9 @@
 # Source: the company's internal URDF, ardia-robotics branch dev, commit e08ecce4 (PR #163),
 # packages/description/inspire_rh56f1_{right,left}_description (URDF sha256 right ac4faf5d… · left 4abbba57…).
 # Not in git (private repository; the meshes come from the Inspire CAD). Staged under data/_stage/inspire_f1/ by
-# scripts/anvil/stage_inspire_f1.sh, which also renames each URDF to RH56F1_<side>.urdf and narrows the motor
-# upper limits to the real hand (finger *_1 87.6° → 84°, thumb_2 27.2° → 25°; staged sha256 right dc2ed745… ·
-# left f9909e2a…). See scripts/anvil/README.md.
+# scripts/anvil/stage_inspire_f1.sh, which only renames each URDF to RH56F1_<side>.urdf: the content is used as
+# exported (motor limits finger *_1 87.6°, thumb_2 27.2°; left thumb as drawn, not the exact mirror of the right one),
+# decided 2026-12-16 on the company's robotics team's advice. See scripts/anvil/README.md.
 # · Kinematics (topology, mimic ratios, geometry) = the reference, accepted 2026-12-14. The mimic ratios are a linear
 #   fit of a linkage, not yet measured on the real hand: PROVISIONAL until measured, before scaling past 64 clips.
 # · Every joint range is [0, max] (0 = open): no hyperextension → retargeting prior disabled.
@@ -99,11 +99,12 @@ finger_effort:
   .*_ring_1_joint$: 1.19
   .*_little_1_joint$: 1.039
 # Velocity (rad/s) = motor range / 1 s: the manual's one stated point (2.5.8: speed register 2000 → 1000 ms for a full
-# no-load stroke). Not extrapolated to the register maximum (4000). thumb_1 120° · thumb_2 25° · fingers 84°.
+# no-load stroke). Not extrapolated to the register maximum (4000). Range = the URDF limit: thumb_1 120° · thumb_2
+# 27.2° · fingers 87.6°.
 finger_velocity:
   .*_thumb_1_joint$: 2.0944
-  .*_thumb_2_joint$: 0.4363
-  .*_(index|middle|ring|little)_1_joint$: 1.4661
+  .*_thumb_2_joint$: 0.4746
+  .*_(index|middle|ring|little)_1_joint$: 1.5286
 finger_effort_peak_scale: 1.0
 vendor_fingertip_force_n: 10.0
 finger_velocity_peak_scale: 1.0

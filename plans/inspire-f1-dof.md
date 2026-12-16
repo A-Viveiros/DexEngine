@@ -118,7 +118,7 @@ O código ainda tem valores da RH56F1 original:
 | Zero e sentido | O adaptador faz ângulo = (`max_finger_angles` − registo) × 0,1°: 0 = mão aberta, cresce a fechar. Igual ao URDF |
 | Massa | 0,708 kg (estimativa do CAD); o manual não a dá; as fichas dizem 620 g |
 
-**Limites dos motores: o URDF passa a gama real.**
+**Limites dos motores: ficam os do URDF.**
 
 | Motor | Gama real (registos do adaptador = manual, Tab. 35) | URDF | Diferença |
 | --- | --- | --- | --- |
@@ -126,7 +126,9 @@ O código ainda tem valores da RH56F1 original:
 | Flexão do polegar (`thumb_2`) | 1350 − 1100 → 25,0° | 27,2° | +2,2° |
 | Rotação do polegar (`thumb_1`) | 1800 − 600 → 120,0° | 120,0° | 0 |
 
-O DexEngine tira os limites das juntas do URDF do fabricante tal como está; o HandSpec não tem um campo para os apertar, e o `vendor fetch` não edita ficheiros. A diferença não é só ~4 %: no `thumb_2` são 2,2/25 = 8,8 % da gama, e a IK corta pelos limites do URDF ([model.py:267-272](../dexengine/retarget/ik/model.py#L267-L272)), por isso a referência podia pedir ângulos que a mão real não faz. **Decidido a 15 dez. 2026: cópia corrigida para 84°/25°**, feita por [`scripts/anvil/stage_inspire_f1.sh`](../scripts/anvil/stage_inspire_f1.sh) (verifica o sha256 do original e da cópia). Os limites entram no hash do rig: mudá-los depois obriga a regenerar tudo o que já tiver sido gerado com a F1.
+O DexEngine tira os limites das juntas do URDF do fabricante tal como está; o HandSpec não tem um campo para os apertar, e o `vendor fetch` não edita ficheiros. A diferença não é só ~4 %: no `thumb_2` são 2,2/25 = 8,8 % da gama, e a IK corta pelos limites do URDF ([model.py:267-272](../dexengine/retarget/ik/model.py#L267-L272)), por isso a referência pode pedir ângulos acima da gama dos registos. A 15 dez. 2026 decidiu-se uma cópia corrigida para 84°/25°; **a 16 dez. 2026, por recomendação da equipa de robótica da empresa, voltou-se aos limites do URDF** (a gama dos registos está em unidades do atuador; o URDF vem da geometria do CAD). Com a mão fechada, a diferença mexe as pontas 2,1 mm (dedos) e 3,6 mm (polegar). Os limites entram no hash do rig: mudá-los depois obriga a regenerar tudo o que já tiver sido gerado com a F1.
+
+**Polegar esquerdo: fica como desenhado (16 dez. 2026).** O URDF esquerdo é o espelho do direito na palma e nos 4 dedos (< 0,4 mm), mas não no polegar: a peça `thumb_2` está rodada 7,42° à volta do eixo da junta, e o `thumb_3`/`thumb_4` ficam 6,1 mm ao lado (a origem da junta `thumb_3` no referencial do `thumb_2` está rodada 7,42°). Por recomendação da equipa de robótica, fica como desenhado. Não mexe no mount nem no `palm_site_offset: [0,0,0]` (assentam na base). Se o `palm_site_offset` medido depois do passo 3 for ≠ 0, o teste de espelho do rig (1 mm) falha na mão esquerda por 4,85 mm e a mão esquerda precisa de um valor próprio.
 
 **Valores de enchimento.** Esforço 1 e velocidade 2 em todas as juntas, e 0 a 3,14 rad nas dependentes. O adaptador não os lê (a mão real controla força e velocidade no seu firmware), por isso nunca precisaram de estar certos. No DexEngine o simulador usa-os: declarar `vendor_urdf_limit_placeholder: {finger_effort: 1, finger_velocity: 2}` no YAML da mão (como a DG-5F-S e a Wuji 2) e pôr em `finger_effort` e `finger_velocity` valores do manual (força de agarrar >10 N nos dedos e >15 N no polegar), com a fonte ao lado.
 
@@ -134,7 +136,7 @@ O DexEngine tira os limites das juntas do URDF do fabricante tal como está; o H
 
 A medição faz-a o Gonçalo quando estiver com a mão: comandar o indicador e o polegar em 5 posições (registos 1740…900 e 1350…1100), ler `ANGLE_ACT`, fotografar de lado e medir o ângulo da distal em relação à proximal (a mão não tem sensor nas juntas acopladas). Aceita-se a razão a ±0,05. **Prazo: antes de escalar para lá dos 64 clips** e antes do replay em open loop no Anvil, porque mudar a razão obriga a regenerar os dados da F1.
 
-**Busca do URDF.** O `vendor fetch` trabalha com repositórios públicos (`kind: github` em `configs/robots/vendor/sources.yaml`); o `ardia-robotics` é privado. As meshes vêm do bucket público. Resolvido a 15 dez. 2026 sem mexer no `vendor`: [`scripts/anvil/stage_inspire_f1.sh`](../scripts/anvil/stage_inspire_f1.sh) copia de um clone local para `data/_stage/inspire_f1/` (fora do git), corrige os limites e verifica o sha256. Instruções em [`scripts/anvil/README.md`](../scripts/anvil/README.md).
+**Busca do URDF.** O `vendor fetch` trabalha com repositórios públicos (`kind: github` em `configs/robots/vendor/sources.yaml`); o `ardia-robotics` é privado. As meshes vêm do bucket público. Resolvido a 15 dez. 2026 sem mexer no `vendor`: [`scripts/anvil/stage_inspire_f1.sh`](../scripts/anvil/stage_inspire_f1.sh) copia de um clone local para `data/_stage/inspire_f1/` (fora do git), muda o nome dos URDF e verifica o sha256 (o conteúdo não é alterado). Instruções em [`scripts/anvil/README.md`](../scripts/anvil/README.md).
 
 ## Achados da revisão (14 dez. 2026)
 
@@ -187,7 +189,7 @@ Substitui a ordem de 14 dez. 2026 desta secção (que punha o URDF combinado no 
 | # | Passo | Ficheiros principais | Feito quando | Estado |
 | --- | --- | --- | --- | --- |
 | 0 | Ambiente de retargeting (`.venv`, `pip install -e ".[retarget]"` + `pytest ruff`, chumpy primeiro). `vendor fetch` das 4 mãos. Teste de regressão: refazer os 4 rigs e comparar hashes | — | Os 4 hashes batem | Feito |
-| 1 | **Trazer a F1 para o repo:** URDF e meshes copiados para `data/_stage/inspire_f1/` com os limites reais. Campo `finger_joint_order_right` no HandSpec e validação, `[]` nos 4 YAML. `inspire_f1.yaml`, mount `rby1+inspire_f1.yaml` (`provisional`), `retarget_prior.yaml` | `scripts/anvil/`, `core/hands/spec.py`, `configs/robots/hands/*.yaml`, `configs/robots/mounts/` | O loader carrega 5 mãos; `paths --what combo-ids` mostra `rby1_inspire_f1`; `hand_rig.py inspire_f1 --dry-run` para no bloqueio 1 | Feito (16 dez.) |
+| 1 | **Trazer a F1 para o repo:** URDF e meshes copiados para `data/_stage/inspire_f1/` tal como a empresa os exporta. Campo `finger_joint_order_right` no HandSpec e validação, `[]` nos 4 YAML. `inspire_f1.yaml`, mount `rby1+inspire_f1.yaml` (`provisional`), `retarget_prior.yaml` | `scripts/anvil/`, `core/hands/spec.py`, `configs/robots/hands/*.yaml`, `configs/robots/mounts/` | O loader carrega 5 mãos; `paths --what combo-ids` mostra `rby1_inspire_f1`; `hand_rig.py inspire_f1 --dry-run` para no bloqueio 1 | Feito (16 dez.) |
 | 2 | Rig (bloqueio 1): atuadores nas 6 juntas, `<equality>` rígidas nas 6 dependentes (3 ficheiros), exclusões palma/base, decisão sobre o `palm_site_offset` (N5). Registar o hash | `robots/hand_rig.py`, `robots/rig/*`, `core/layout/registry.py` | `hand_rig.py` passa; os 4 hashes antigos não mudam; teste: dependente = razão × fonte | **A seguir** |
 | 3 | IK: repor a razão depois do `project()`, no-op para as outras mãos e sem mexer no `SOLVE_VERSION` (N7). Stage 1 em poucos clips (CPU) | `retarget/ik/model.py` | Critério de correção 1 nesses clips; stage 1 da XHand igual | |
 | 4 | URDF combinado `merge.py rby1+inspire_f1` e inspeção no MuJoCo; confirmar o mount e o `ARM_REACH` | (nenhum código) | Imagem guardada; `<mimic>` presentes | |
