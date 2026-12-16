@@ -45,6 +45,9 @@ finger_joint_group_idx: [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4
 coupled_joint_names_right: []
 coupling_ratios: []
 coupling_source_idx: []
+# Every finger joint (independent + coupled) in vendor URDF order = dataset qpos column order. [] = the same as
+# finger_joint_names_right: no coupled joints, so the two orders are the same.
+finger_joint_order_right: []
 # 27 — 6 virtual wrist + 21
 hand_qpos_dim: 27
 # Vendor finger spelling (`mid` = middle). Maps onto the rig's {thumb,index,middle,ring,pinky} without permutation

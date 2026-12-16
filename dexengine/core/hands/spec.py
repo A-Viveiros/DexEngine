@@ -126,6 +126,13 @@ class HandSpec:
     the mount stack (``MountSpec`` ``translation.stack``). DG-5F-S: its vendor ``joint_base`` 0.015 (the vendor mount
     plate ``link_mount`` sits below the cut root ``link_base``); a hand whose root origin is the mounting face: 0."""
 
+    finger_joint_order_right: tuple[str, ...] = ()
+    """EVERY finger joint (independent + coupled), in vendor URDF order = the dataset qpos column order after the 6
+    virtual-wrist dims. Empty = ``finger_joint_names_right`` (a hand without coupled joints, where the two orders are
+    the same). Required for a coupled hand: its qpos interleaves independent and coupled joints, and neither
+    ``finger_joint_names_right`` nor ``coupled_joint_names_right`` says how (Inspire F1: column 11 = ``index_2``,
+    coupled, between ``index_1`` and ``middle_1``). Checked in ``__post_init__``; never guessed."""
+
     urdf_palm_frame_right: str = ""
     """Palm link name — the name on the **URDF/USD** axis. It may differ from the FK axis (RH56F1:
     FK 'right_hand_base' vs URDF 'right_hand_base_link'). This is the EE frame arm IK and placement
@@ -442,6 +449,7 @@ class HandSpec:
             raise ValueError(
                 f"HandSpec({self.name!r}): finger_joint_group_idx has out-of-range values {bad_g} (need 0..4)"
             )
+        self._check_finger_joint_order()
         allow = self.sim_finger_hyperext_allow_deg
         if allow is not None:
             if set(allow) != set(HYPEREXT_ROLES):
@@ -452,6 +460,56 @@ class HandSpec:
             bad = {k: v for k, v in allow.items() if not (math.isfinite(v) and 0.0 <= v < 90.0)}
             if bad:
                 raise ValueError(f"HandSpec({self.name!r}): sim_finger_hyperext_allow_deg {bad} — need 0 ≤ deg < 90")
+
+    def _check_finger_joint_order(self) -> None:
+        """The coupling tables and ``finger_joint_order_right`` describe one qpos layout, or the spec is refused.
+
+        The silent failure this guards: the RL trajectory clock takes the policy's finger columns as "the qpos order
+        minus the coupled joints" (``rl/tasks/mdp/trajectory/clock.py``). If that does not give back
+        ``finger_joint_names_right`` in the same order, every command goes to another finger with no error.
+        """
+        coupled = self.coupled_joint_names_right
+        if not len(coupled) == len(self.coupling_ratios) == len(self.coupling_source_idx):
+            raise ValueError(
+                f"HandSpec({self.name!r}): coupled_joint_names_right ({len(coupled)}), coupling_ratios "
+                f"({len(self.coupling_ratios)}) and coupling_source_idx ({len(self.coupling_source_idx)}) must have "
+                "one entry per coupled joint"
+            )
+        bad_src = [i for i in self.coupling_source_idx if not 0 <= i < self.n_fingers]
+        if bad_src:
+            raise ValueError(
+                f"HandSpec({self.name!r}): coupling_source_idx {bad_src} out of range — an index into "
+                f"finger_joint_names_right (0..{self.n_fingers - 1})"
+            )
+        order = self.finger_joint_order_right
+        if coupled and not order:
+            raise ValueError(
+                f"HandSpec({self.name!r}) has {len(coupled)} coupled joints but no finger_joint_order_right — the "
+                "qpos interleaves independent and coupled joints; state every finger joint in vendor URDF order"
+            )
+        if order:
+            if len(set(order)) != len(order):
+                raise ValueError(f"HandSpec({self.name!r}): finger_joint_order_right repeats a joint")
+            expected = set(self.finger_joint_names_right) | set(coupled)
+            if set(order) != expected or len(order) != self.n_fingers + len(coupled):
+                raise ValueError(
+                    f"HandSpec({self.name!r}): finger_joint_order_right must hold exactly the independent and the "
+                    f"coupled joints — missing {sorted(expected - set(order))}, extra {sorted(set(order) - expected)}"
+                )
+            independent = tuple(n for n in order if n not in set(coupled))
+            if independent != self.finger_joint_names_right:
+                raise ValueError(
+                    f"HandSpec({self.name!r}): the independent joints of finger_joint_order_right {independent} are "
+                    f"not in finger_joint_names_right order {self.finger_joint_names_right} — the policy's finger "
+                    "commands would land on other joints"
+                )
+        # 6 virtual-wrist dims (position 3 + rotation 3) come first in the qpos, then the fingers.
+        n_qpos_fingers = len(order) if order else self.n_fingers
+        if self.hand_qpos_dim != 6 + n_qpos_fingers:
+            raise ValueError(
+                f"HandSpec({self.name!r}): hand_qpos_dim {self.hand_qpos_dim} != 6 virtual wrist + "
+                f"{n_qpos_fingers} finger joints"
+            )
 
     def merge_document(self, side: str) -> str:
         """Repository-relative document the full-robot merge cuts the ``side`` subtree from."""

@@ -10,7 +10,8 @@ O plano completo está em [`plans/inspire-f1-dof.md`](../../plans/inspire-f1-dof
 | --- | --- | --- |
 | 0 | Ambiente de retargeting e verificação das 4 mãos do upstream | Feito |
 | 1.1 | Ficheiros da F1 em `data/_stage/inspire_f1/`, com os limites dos motores da mão real | Feito |
-| 1.2–1.5 | A F1 registada no DexEngine (ficha da mão, mount, prior) | Por fazer |
+| 1.2 | Campo `finger_joint_order_right` na ficha das mãos (`HandSpec`), com testes | Feito |
+| 1.3–1.5 | A F1 registada no DexEngine (ficha da mão, mount, prior) | Por fazer |
 | 2–9 | Rig, IK, URDF combinado, reparação f0, colocação, RL, USD, comparação com a XHand | Por fazer |
 
 Enquanto a etapa 1.5 não estiver feita, o DexEngine ainda não reconhece a F1. Os passos abaixo só preparam a máquina.
@@ -38,7 +39,8 @@ unset PYTHONPATH
 python3 -m venv .venv
 .venv/bin/pip install setuptools
 .venv/bin/pip install --no-build-isolation "chumpy @ git+https://github.com/mattloper/chumpy.git@580566eafc9ac68b2614b64d6f7aaa84eebb70da"
-.venv/bin/pip install -e ".[retarget,test]"
+.venv/bin/pip install -e ".[retarget]"
+.venv/bin/pip install pytest ruff    # o pyproject não tem extra de testes (o upstream apagou-os na v0.4)
 
 # robô e mãos do upstream (descarregados dos repositórios públicos dos fabricantes, com sha256)
 .venv/bin/python -m dexengine.robots.vendor fetch --data-root "$PWD" --only rby1,sharpa_wave,dg5f_s,wuji2,wuji2_body,xhand_pro,zed_mini
@@ -106,6 +108,22 @@ já tiver sido gerado com a F1.
 | --- | --- | --- |
 | `RH56F1_R.urdf` | `ac4faf5d…` | `dc2ed745…` |
 | `RH56F1_L.urdf` | `4abbba57…` | `f9909e2a…` |
+
+## Passo 1.2: a ordem das 12 juntas na ficha da mão
+
+A ficha de cada mão (`configs/robots/hands/<mão>.yaml`, lida para `HandSpec` em `dexengine/core/hands/spec.py`)
+já tinha a lista dos motores (`finger_joint_names_right`) e a das acopladas (`coupled_joint_names_right`). Faltava
+a **ordem** de todas as juntas, que é a ordem das colunas do qpos. Na F1 a coluna 11 é o `index_2`, uma acoplada entre
+o `index_1` e o `middle_1`, e nenhuma das duas listas o dizia.
+
+O campo novo `finger_joint_order_right` tem todas as juntas dos dedos pela ordem do URDF. As 4 mãos do upstream
+declaram `[]` (= igual à lista dos motores, porque não têm acopladas). Ao ler a ficha, o código verifica que a ordem
+bate certo com as outras listas e com `hand_qpos_dim`. A regra mais importante: os motores aparecem pela mesma ordem
+nas duas listas, senão a stage 3 mandava os comandos de um dedo para outro sem dar erro.
+
+```bash
+.venv/bin/python -m pytest tests -q     # inclui tests/core/test_hand_finger_joint_order.py (rápido, sem dados)
+```
 
 ## Onde fica cada coisa
 
