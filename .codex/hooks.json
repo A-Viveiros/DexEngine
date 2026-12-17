@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -c 'if (.session_title // \"\") != \"\" then empty else {hookSpecificOutput: {hookEventName: \"UserPromptSubmit\", sessionTitle: (\"AI Project 3 — \" + ((.prompt // \"\") | gsub(\"\\\\s+\"; \" \") | .[0:60]))}} end' 2>/dev/null || true"
+          }
+        ]
+      }
+    ]
+  }
+}
