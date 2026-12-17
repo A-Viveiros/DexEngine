@@ -14,11 +14,11 @@ O plano completo está em [`plans/inspire-f1-dof.md`](../../plans/inspire-f1-dof
 | 1.3–1.5 | A F1 registada no DexEngine (ficha da mão, mount, prior) | Feito |
 | 2 | Rig da F1: atuadores só nos 6 motores, as 6 acopladas presas ao motor, testes, hash registado | Feito |
 | 4 | RB-Y1 + F1 inteiro, lado a lado com RB-Y1 + XHand (feito antes do 3: não precisa de dados) | Feito |
-| 3 | IK: a razão das acopladas reposta depois do corte pelos limites; fase 1 em clips | A seguir |
+| 3 | IK: a razão das acopladas reposta depois do corte pelos limites; fase 1 em clips | 3.1–3.3 feitos (mão sintética); 3.4 (clips verdadeiros) à espera dos dados |
 | 5–9 | IK, reparação f0, colocação, RL, USD, comparação com a XHand | Por fazer |
 
-O DexEngine já constrói o rig da F1 e o URDF combinado RB-Y1 + F1. O passo 3 (IK) precisa de um dataset e do
-modelo MANO nesta máquina.
+O DexEngine já constrói o rig da F1 e o URDF combinado RB-Y1 + F1, e a fase 1 (IK) já corre com a F1 sem quebrar o
+acoplamento. Falta corrê-la em clips verdadeiros (3.4), que precisa de um dataset e do modelo MANO.
 
 ## A F1 em resumo
 
@@ -221,6 +221,51 @@ para `.obj` com `trimesh` + `pycollada`, numa pasta à parte. O medidor de alcan
 precisa do `pycollada`, que o ambiente de retargeting não tem nem o `pyproject.toml` declara (confirmar no passo 6 se o
 ambiente Isaac o traz).
 
+## Passo 3: a IK (fase 1)
+
+**Problema.** Em cada frame, a IK deixa o solver puxar as pontas para os alvos humanos e depois corta cada junta pelos
+seus limites, uma a uma (`LimitSets.project`). Quando um motor passa do limite, é cortado e a acoplada não: o par sai
+da razão. A suavização (`post.smooth`) corta outra vez. Medido na fase 1 verdadeira com a mão sintética: até 1,404°
+(`thumb_3`) e, nesta montagem, 0,4–0,5° já com a mão aberta (o `thumb_2` fica encostado ao limite de 27,2°).
+
+| Etapa | O quê |
+| --- | --- |
+| 3.1 | `dexengine/retarget/ik/model.py`: o `LimitSets` lê as regras de acoplamento do rig **pelo tipo** (`mjEQ_JOINT`) e, depois de cada corte, põe acoplada = razão × motor (método `couple`). `dexengine/retarget/ik/post.py`: a mesma reposição depois do corte da suavização. O `SOLVE_VERSION` fica igual |
+| 3.2 | Testes rápidos em `tests/retarget/test_ik_coupling.py` (dedos de brincar + rigs verdadeiros) |
+| 3.3 | Fase 1 pelos comandos verdadeiros (`python -m dexengine.retarget.scene` + `… .ik`), bimanual, com uma mão humana sintética; verificador do critério 1 em `scripts/anvil/check_coupling.py` (+ `tests/retarget/test_check_coupling.py`) |
+| 3.4 | A fase 1 em clips verdadeiros: precisa dos modelos MANO e do dataset (o HOT3D da Camada 0). Depois mede-se o `palm_site_offset` |
+
+Decisões: a correção recusa com erro o que não consegue repor exatamente (razão não linear, cadeias, juntas que dão
+a volta, uma gama do motor que levaria a acoplada para fora da sua) em vez de apertar limites às escondidas. As mãos
+sem acopladas não têm regras, por isso a alteração não faz nada para elas.
+
+**Verificar o critério 1** (|acoplada − razão × motor| < 0,5° em todas as linhas do NPZ da fase 1), em qualquer
+máquina com o ambiente de retargeting:
+
+```bash
+.venv/bin/python scripts/anvil/check_coupling.py --hand inspire_f1 \
+    <data root>/processed/<dataset>/inspire_f1/*/*/*/trajectory_kinematic.npz
+```
+
+O verificador lê as razões da ficha da mão e as colunas da `scene.xml` do clip. A `scene.xml` guarda as razões com 6
+algarismos significativos (1,16085 em vez de 1,1608479), por isso uma saída limpa ainda mostra cerca de 0,0001°.
+
+**Resultados da 3.3** (17 dez. 2026; clips sintéticos base, punho 30 mm além do limite e pegar numa garrafa;
+registo visual em `~/Work/Datamentors/Academy/dexengine-camada1/logs-visuais/passo3-ik/fase1/`):
+
+| Verificação | Resultado |
+| --- | --- |
+| Critério 1, F1 | Código antigo: 0,521° / 1,404° / 0,397° (falha em 2 de 3 clips). Código novo: 0,0001° nos 3 |
+| XHand, código antigo contra novo | Os 3 `.npz` e o `retarget_diagnostics.json` iguais byte a byte nos 3 clips |
+| Efeito no resto, F1 | Frames válidos iguais; erro médio das pontas muda ≤ 0,04 mm |
+
+**Achado à parte (N10 no plano).** Com uma mão humana do tamanho normal, a palma da F1 fica a 50–59 mm do alvo em
+média (até 77 mm a pegar) e 42–68 % dos frames ficam válidos; a XHand fica a 26–32 mm, com 100 %. Com a mão sintética
+×1,15 a F1 desce para 35 mm (74 %). Não é acoplamento (antigo e novo iguais). A causa medida são as proporções
+da F1, não o tamanho: palma comprida (136 mm até ao nó do médio, contra 93 na mão sintética) e dedos curtos de 2
+falanges (75 mm contra 97) que, no máximo, fecham em gancho com as pontas a ~95 mm da palma; o polegar não se recolhe.
+A IK compensa mexendo a palma. Detalhe no N10 e em `proporcoes_maos.png` (pasta da Academy). Ver na 3.4.
+
 ## Onde fica cada coisa
 
 | O quê | Onde | No git? |
@@ -229,3 +274,4 @@ ambiente Isaac o traz).
 | Ficheiros dos fabricantes das 4 mãos | `data/_stage/<mão>/` e `assets/robots/` | Não (receita: `configs/robots/vendor/`) |
 | Ficheiros da F1 | `data/_stage/inspire_f1/inspire_rh56f1_{right,left}_description/` | Não (receita: este script) |
 | Rigs gerados | `assets/robots/hands/<mão>/mjcf/{right,left,bimanual}.xml` | Não (só o `retarget_prior.yaml`) |
+| Dados sintéticos da 3.3 (entradas, saídas da fase 1, cópia do código antigo) | `data/_synthetic_f1/` | Não (receita: scripts da pasta da Academy, `logs-visuais/passo3-ik/fase1/scripts/`) |
