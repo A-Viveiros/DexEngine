@@ -224,7 +224,11 @@ RETARGET_HAND_ASSETS: dict[str, RetargetHandAsset] = {
     # scripts/anvil/stage_inspire_f1.sh; palm_site_offset 0 until the palm site is measured (after IK step 3).
     "inspire_f1": RetargetHandAsset(
         "inspire_f1",
-        "2587202f6c30f85bcf953240b5bb3f4fa0a116158781e9c03e54b93ab32b1c68",
+        # LOCAL PATCH (aarch64 / DGX Spark, branch f1-spark-run only): the rig as built in the dexengine:dev container.
+        # Canonical x86 hash: 2587202f6c30f85bcf953240b5bb3f4fa0a116158781e9c03e54b93ab32b1c68
+        # Same geometry: right.xml differs only in the two right_plam_1 geoms, where x86 writes quat="1 0 0 0"
+        # (identity, the default) and aarch64 omits it; left.xml and bimanual.xml are byte-identical.
+        "fd1b95bdbb3ce7f1630dd3201978118f0f1229465b78397e5ca3690d5825d1e3",
         18,
         "canon",
         "inspire_f1",
