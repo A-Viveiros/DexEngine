@@ -195,7 +195,9 @@ RETARGET_HAND_ASSETS: dict[str, RetargetHandAsset] = {
     # Canonical rig = the palm site registration (HandSpec.palm_site_offset) applied — same hash rule as dg5f_s above.
     "xhand_pro": RetargetHandAsset(
         "xhand_pro",
-        "b85025c6d68c7e83019e3dcc7f44053cfcc9a4407579b05a110b1163bae2a34c",
+        # LOCAL PATCH (aarch64 / DGX Spark): the rig as built in the dexengine:dev container. Canonical x86 hash:
+        # b85025c6d68c7e83019e3dcc7f44053cfcc9a4407579b05a110b1163bae2a34c
+        "c33ecea37895d272af79d4d29474af00d0a250559a50dc251b8c184edab9b493",
         27,
         "canon",
         "xhand_pro",

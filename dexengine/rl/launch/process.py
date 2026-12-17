@@ -444,7 +444,12 @@ def wait_gpu(gpu: str, need_mib: int, max_wait_s: int = 600) -> tuple[int, int] 
         if r.returncode or not r.stdout.strip():
             print("[launch] nvidia-smi failed — not waiting for GPU memory", flush=True)
             return None
-        total, used = (int(x) for x in r.stdout.split(",")[:2])
+        fields = [x.strip() for x in r.stdout.split(",")[:2]]
+        # LOCAL PATCH (DGX Spark / GB10): unified memory reports memory.used as [N/A], so there is nothing to wait on.
+        if not all(x.isdigit() for x in fields):
+            print(f"[launch] nvidia-smi gives no GPU memory ({r.stdout.strip()}) — not waiting for it", flush=True)
+            return None
+        total, used = (int(x) for x in fields)
         free = total - used
         if free >= need_mib:
             if waited:

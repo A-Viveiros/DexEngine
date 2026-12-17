@@ -332,3 +332,36 @@ def compute_env() -> dict:
         "packages": pk,
         "blas": [f"{n.split('-')[0]}={c}/{v}" for n, c, v in loaded()],
     }
+
+
+# --- LOCAL PATCH (aarch64 / DGX Spark): opt-in bypass of the x86 kernel pin -------------------------------------
+# Set DEXENGINE_BLAS_PIN_SKIP=1 to skip pinning and proof. Outputs are NOT byte-reproducible vs the canonical x86 run.
+_apply_orig, _pin_env_orig = apply, pin_env
+_forward_orig = forward
+
+
+def _skip() -> bool:
+    return os.environ.get("DEXENGINE_BLAS_PIN_SKIP") == "1"
+
+
+def apply(tag: str, profile: str = "stage1") -> str:
+    if _skip():
+        line = f"[BLAS_PIN] {tag} SKIPPED (DEXENGINE_BLAS_PIN_SKIP=1, profile {profile}; not byte-reproducible)"
+        print(line, flush=True)
+        return line
+    return _apply_orig(tag, profile)
+
+
+def pin_env(env: dict, profile: str = "stage1") -> dict:
+    return env if _skip() else _pin_env_orig(env, profile)
+
+
+def forward(result, tag: str) -> None:
+    if _skip():
+        out = result.stdout
+        out = out.decode(errors="replace") if isinstance(out, bytes) else (out or "")
+        for ln in out.splitlines():
+            if ln.startswith("[BLAS_PIN]"):
+                print(ln, flush=True)
+        return
+    _forward_orig(result, tag)

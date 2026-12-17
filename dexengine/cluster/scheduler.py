@@ -139,7 +139,7 @@ def step_reserve(ctx: Ctx) -> None:
     status' judge_reserve (the judge backlog then counts what sits on a judge GPU)."""
     from dexengine.rl import cell_state as CH  # noqa: PLC0415
 
-    ok, why = CH.reserve_judges(ctx.judge_gpus, os.getpid(), ctx.campaign)
+    ok, why = CH.reserve_judges(CH.judge_only_gpus(ctx.train_gpus, ctx.judge_gpus), os.getpid(), ctx.campaign)
     if ok:
         ctx.notes.pop("reserve", None)
     elif ctx.notes.get("reserve") != why:

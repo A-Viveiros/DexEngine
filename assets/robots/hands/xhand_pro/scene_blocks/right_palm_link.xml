@@ -1,4 +1,4 @@
-<!-- uni_layout template side=right root=right_hand_link hand_asset_sha256_xml3=b85025c6d68c7e83019e3dcc7f44053cfcc9a4407579b05a110b1163bae2a34c source=data/arctic/base/xhand_pro/bimanual/s01-box_grab_01__0_seg01/scene.xml -->
+<!-- uni_layout template side=right root=right_hand_link hand_asset_sha256_xml3=c33ecea37895d272af79d4d29474af00d0a250559a50dc251b8c184edab9b493 source=data/hot3d/base/xhand_pro/bimanual/p0001_10a27bf7__s00063_e00296/scene.xml -->
 <uni_block>
 <meshes>
     <mesh name="right_hand_link" file="robots/xhand_pro/assets/right/right_hand_link.STL"/>
@@ -79,9 +79,9 @@
 </meshes>
 <body_block>
     <body name="right_hand_link" quat="0 0 -0.707107 0.707107" gravcomp="1">
-      <joint name="right_pos_x" pos="0 0 0" axis="-1 0 0" type="slide" range="-1 1"/>
-      <joint name="right_pos_y" pos="0 0 0" axis="0 0 -1" type="slide" range="-1 1"/>
-      <joint name="right_pos_z" pos="0 0 0" axis="0 -1 0" type="slide" range="-1 1"/>
+      <joint name="right_pos_x" pos="0 0 0" axis="-1 0 0" type="slide" limited="false" range="-10 10"/>
+      <joint name="right_pos_y" pos="0 0 0" axis="0 0 -1" type="slide" limited="false" range="-10 10"/>
+      <joint name="right_pos_z" pos="0 0 0" axis="0 -1 0" type="slide" limited="false" range="-10 10"/>
       <joint name="right_rot_x" pos="0 0 0" axis="-1 0 0" range="-6.28 6.28"/>
       <joint name="right_rot_y" pos="0 0 0" axis="0 0 -1" range="-6.28 6.28"/>
       <joint name="right_rot_z" pos="0 0 0" axis="0 -1 0" range="-6.28 6.28"/>
@@ -93,8 +93,8 @@
       <geom pos="0 0 0.055" quat="1 0 0 0" type="mesh" rgba="0.553 0.671 1 1" mesh="right_hand_light_link"/>
       <geom pos="0 0 0.055" quat="1 0 0 0" type="mesh" group="1" density="0" rgba="0.941 0.941 0.941 1" mesh="right_hand_dorsum_link"/>
       <geom pos="0 0 0.055" quat="1 0 0 0" type="mesh" rgba="0.941 0.941 0.941 1" mesh="right_hand_dorsum_link"/>
-      <geom pos="0 0 0.055" quat="1 0 0 0" type="mesh" group="1" density="0" rgba="0.055 0.055 0.063 1" mesh="right_hand_palm_link"/>
-      <geom pos="0 0 0.055" quat="1 0 0 0" type="mesh" rgba="0.055 0.055 0.063 1" mesh="right_hand_palm_link"/>
+      <geom pos="0 0 0.055" type="mesh" group="1" density="0" rgba="0.055 0.055 0.063 1" mesh="right_hand_palm_link"/>
+      <geom pos="0 0 0.055" type="mesh" rgba="0.055 0.055 0.063 1" mesh="right_hand_palm_link"/>
       <geom pos="0.0228 0.012 0.0825" type="mesh" group="1" density="0" rgba="0.055 0.055 0.063 1" mesh="right_hand_plam_cos_0_link"/>
       <geom pos="0.0228 0.012 0.0825" type="mesh" rgba="0.055 0.055 0.063 1" mesh="right_hand_plam_cos_0_link"/>
       <geom pos="0.0284 0 0.038" type="mesh" group="1" density="0" rgba="0.055 0.055 0.063 1" mesh="right_hand_plam_cos_1_link"/>

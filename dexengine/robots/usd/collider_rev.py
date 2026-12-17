@@ -47,7 +47,7 @@ from pathlib import Path
 
 import numpy as np
 
-from pxr import Usd, UsdGeom, UsdPhysics
+from pxr import Sdf, Usd, UsdGeom, UsdPhysics
 
 from dexengine.core import arms as AS
 from dexengine.core import paths as P
@@ -83,6 +83,23 @@ def _hulls(arm: str, urdf: Path) -> list:
     return [b for side in AS.ARM_REGISTRY[arm].sides for b in SC.bodies(arm, side, urdf) if isinstance(b, SC.Hull)]
 
 
+def _authored_attrs(prim: Usd.Prim) -> dict:
+    """``RP.attrs`` with asset paths reduced to their authored form.
+
+    LOCAL PATCH: a render body's procedural textures are authored relative to the body (``./textures/...``), and an
+    ``Sdf.AssetPath`` also carries the path it resolved to, so the copy in the new body folder never compared equal to
+    its source. The bake copies the ``textures/`` folder with the USD, so the authored path names the same file.
+    """
+    out = {}
+    for name, value in RP.attrs(prim).items():
+        if isinstance(value, Sdf.AssetPath):
+            value = value.path
+        elif isinstance(value, Sdf.AssetPathArray):
+            value = tuple(v.path for v in value)
+        out[name] = value
+    return out
+
+
 def verify(arm: str, src: Path, dst: Path, rev, urdf: Path) -> dict:
     """Composed-stage comparison: the only differences are the colliders of the revised links, and each revised link's
     hull points are sim_collider's vertices (float32 in the USD → 1e-6 m)."""
@@ -102,7 +119,7 @@ def verify(arm: str, src: Path, dst: Path, rev, urdf: Path) -> dict:
         if not p.startswith(allowed)
         and (
             pa[p].GetTypeName() != pb[p].GetTypeName()
-            or RP.attrs(pa[p]) != RP.attrs(pb[p])
+            or _authored_attrs(pa[p]) != _authored_attrs(pb[p])
             or list(pa[p].GetAppliedSchemas()) != list(pb[p].GetAppliedSchemas())
         )
     ]
@@ -193,6 +210,10 @@ def bake(arm: str, hand: str, body_variant: str, rev, force: bool, out_root: Pat
 
 def _bake_into(arm, src, urdf, tmp, tdst, out, combo, body_variant, dv, rev) -> dict:
     shutil.copy2(src, tdst)
+    # LOCAL PATCH: a render body references its procedural textures relative to itself (./textures/...); copy them
+    # with the USD, or the derived body points at files that do not exist.
+    if (src.parent / "textures").is_dir():
+        shutil.copytree(src.parent / "textures", tmp / "textures")
     stage = Usd.Stage.Open(str(tdst))
     root = str(stage.GetDefaultPrim().GetPath())
     uroot = ET.parse(str(urdf)).getroot()

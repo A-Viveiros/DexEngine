@@ -238,7 +238,13 @@ stop_pool() {
   for p in "${POOL_PIDS[@]}"; do
     if kill -0 "$p" 2>/dev/null && grep -qa dexengine.placement.bake.server "/proc/$p/cmdline" 2>/dev/null; then kill "$p"; fi
   done
-  for p in "${POOL_PIDS[@]}"; do while kill -0 "$p" 2>/dev/null; do sleep 0.2; done; done
+  for p in "${POOL_PIDS[@]}"; do
+    while kill -0 "$p" 2>/dev/null; do
+      state=$(ps -o stat= -p "$p" 2>/dev/null | awk '{print $1}')
+      case "$state" in Z*) break ;; esac
+      sleep 0.2
+    done
+  done
   [ -n "${DEXENGINE_BAKE_POOL:-}" ] && [ -d "$DEXENGINE_BAKE_POOL" ] && { rm -f "$DEXENGINE_BAKE_POOL"/*.sock "$DEXENGINE_BAKE_POOL"/*.lock "$DEXENGINE_BAKE_POOL"/*.ready "$DEXENGINE_BAKE_POOL"/*.pid "$DEXENGINE_BAKE_POOL"/*.log; rmdir "$DEXENGINE_BAKE_POOL"; }
 }
 export DEXENGINE_BAKE_POOL; DEXENGINE_BAKE_POOL=$(mktemp -d /tmp/bakepool.XXXXXX)

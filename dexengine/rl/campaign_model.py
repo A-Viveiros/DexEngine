@@ -5,6 +5,8 @@ the launch loop that read it live in dexengine.rl.campaign."""
 from __future__ import annotations
 
 import heapq
+import os
+from typing import Final
 
 from dexengine.core import paths as P
 from dexengine.rl.cell_state import JUDGE_FINALS
@@ -53,8 +55,21 @@ SIDECAR_DEADLINE_H = 24.0
 TRAJ_RECORD_HANDS: frozenset[str] = frozenset()
 
 
+def _train_timeout_x() -> float:
+    """DEXENGINE_TRAIN_TIMEOUT_X (default 3.0): a host slower than the one TRAIN_H was measured on (a GB10 trains
+    about 3.5× slower) needs a larger factor, else its trainings are killed before MI. Not a positive number dies."""
+    raw = os.environ.get("DEXENGINE_TRAIN_TIMEOUT_X", "3.0")
+    try:
+        x = float(raw)
+    except ValueError:
+        raise SystemExit(f"[campaign] DEXENGINE_TRAIN_TIMEOUT_X={raw!r} — a positive number") from None
+    if not x > 0:
+        raise SystemExit(f"[campaign] DEXENGINE_TRAIN_TIMEOUT_X={raw!r} — a positive number")
+    return x
+
+
 #: A training's timeout = TRAIN_TIMEOUT_X × its class estimate × MI/1600 (a stuck Isaac never holds a slot).
-TRAIN_TIMEOUT_X = 3.0
+TRAIN_TIMEOUT_X: Final[float] = _train_timeout_x()
 
 
 def train_hours(klass: str, mi: int) -> float:
