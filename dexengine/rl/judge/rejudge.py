@@ -348,7 +348,7 @@ def rejudge(
     if not cmds.get("judge") or cmds["judge"] == "None" or not lid:
         raise InputMissingError(f"[rejudge] {sdir}: no recorded judge command or launch id — nothing is started")
     cmd, facts = judge_command(
-        cmds["judge"].replace(CH.LAUNCH_ID_SLOT, lid), sdir, Path(root or P.WT), judge_gpus, relocate
+        cmds["judge"].replace(CH.LAUNCH_ID_SLOT, lid), sdir, Path(root or P.run_root()), judge_gpus, relocate
     )
     rec.update(facts, n_items=len(plan), applied=apply, command=f"{ALLOW_TREE} {cmd}")
     if not apply:

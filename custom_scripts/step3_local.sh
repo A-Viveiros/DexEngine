@@ -2,11 +2,13 @@
 # Stage 3 (RL training via campaign, local mode) for one dataset and hand, inside the dexengine:dev container.
 # Run step2.sh first.
 #
-#   bash custom_scripts/step3_local.sh                 # train all bundles through the campaign (no git checks)
+#   bash custom_scripts/step3_local.sh                 # train all bundles through the campaign, from the local files
 #
-# This version skips git verification and uses local files directly. Use only for local development/testing.
-# It trades reproducibility and safety for convenience: the campaign runner may still access git if available,
-# but no git directory copy is required.
+# step3.sh launches from your committed code (a copy of the submodule's git folder). This version launches from the
+# files as they are now: it records them in a private snapshot repository inside the container (SNAP_GIT_DIR,
+# default /data/dexengine_local.git), so the campaign's clean-tree check passes and its code fingerprint matches what
+# actually runs. The snapshot never touches the real repository. Don't edit the code while the campaign runs: it
+# re-checks the tree before each bundle and refuses the remaining ones if the files changed.
 #
 # One GPU: the campaign trains and judges on GPU 0. Overflow is always on (--judge-overflow-wait-h -1): at a
 # training's end GPU 0 is held for that run's final judges before the next bundle trains, else the judges would wait
@@ -26,12 +28,23 @@ export DEXENGINE_BLAS_PIN_SKIP=1 DEXENGINE_ARM=rby1 DEXENGINE_HAND=xhand_pro
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 ROOT="${DEXENGINE_MAIN_ROOT:?DEXENGINE_MAIN_ROOT is not set (the container sets it to /data)}"
-# Ensure DEXENGINE_MAIN_ROOT is exported for Python subprocesses
-export DEXENGINE_MAIN_ROOT="$ROOT"
 MANIFESTS="$ROOT/overfit/rl_manifests/$CAMPAIGN"
 MANIFEST="$MANIFESTS/$DEXENGINE_HAND/manifest.json"
 export DEXENGINE_RL_QUEUE_ROOT="$ROOT/overfit/rl_queue"
 CAMPAIGN_ARGS=(--manifests "$MANIFESTS" --campaign "$CAMPAIGN" --order "$DEXENGINE_HAND" --judge-overflow-wait-h -1)
+
+# Snapshot the local files (git cannot reach the submodule's real git folder from this container). .gitignore keeps
+# data/, overfit/ and wandb/ out. A run with unchanged files adds no new snapshot.
+export GIT_DIR="${SNAP_GIT_DIR:-$ROOT/dexengine_local.git}" GIT_WORK_TREE="$PWD"
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="*"
+export GIT_AUTHOR_NAME=step3_local GIT_AUTHOR_EMAIL=step3_local@localhost
+export GIT_COMMITTER_NAME=step3_local GIT_COMMITTER_EMAIL=step3_local@localhost
+echo -e "\n===== code snapshot"
+[[ -d "$GIT_DIR" ]] || git init -q -b local
+git add -A
+git diff --cached --quiet && git rev-parse -q --verify HEAD > /dev/null \
+    || git commit -q -m "step3_local snapshot $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+echo "snapshot $(git rev-parse --short=12 HEAD) of $GIT_WORK_TREE in $GIT_DIR"
 
 # On aarch64 Isaac Sim refuses to start unless libgomp is preloaded.
 if [[ "$(uname -m)" == "aarch64" ]]; then

@@ -318,7 +318,7 @@ def launch_loop(
         judge_gpus=jg,
         overflow_h=a.judge_overflow_wait_h,
         prune=a.prune_ckpt == "on",
-        root=P.WT,
+        root=P.run_root(),
         bundles=bundles,
         mans=mans,
         cdirs=cdirs,
@@ -345,10 +345,10 @@ def main(argv=None) -> int:
     a = args(argv)
     if a.launch and a.dry_root is not None:
         raise SystemExit(
-            "[campaign] --dry-root is for dry runs only — a launch writes only into this code tree's "
-            "cells and work areas"
+            "[campaign] --dry-root is for dry runs only — a launch writes only into its run tree's "
+            "cells and work areas (paths.run_root)"
         )
-    root = a.dry_root if a.dry_root is not None else P.WT
+    root = a.dry_root if a.dry_root is not None else P.run_root()
     P.check_rl_campaign(a.campaign)
     host, tg, jg = CH.gpu_split(a.judge_gpus if ":" in a.judge_gpus else f"{CH.this_host()}:{a.judge_gpus}", a.gpus)
     allow, bundles, cdirs, jc, mans, mdirs, per_run_gb, sched, th = _plan_campaign(a, host, jg, root, tg)
