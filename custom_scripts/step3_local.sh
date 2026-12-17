@@ -26,6 +26,8 @@ export DEXENGINE_BLAS_PIN_SKIP=1 DEXENGINE_ARM=rby1 DEXENGINE_HAND=xhand_pro
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 ROOT="${DEXENGINE_MAIN_ROOT:?DEXENGINE_MAIN_ROOT is not set (the container sets it to /data)}"
+# Ensure DEXENGINE_MAIN_ROOT is exported for Python subprocesses
+export DEXENGINE_MAIN_ROOT="$ROOT"
 MANIFESTS="$ROOT/overfit/rl_manifests/$CAMPAIGN"
 MANIFEST="$MANIFESTS/$DEXENGINE_HAND/manifest.json"
 export DEXENGINE_RL_QUEUE_ROOT="$ROOT/overfit/rl_queue"
