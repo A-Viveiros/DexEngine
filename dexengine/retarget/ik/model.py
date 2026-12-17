@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import mujoco
@@ -235,6 +235,12 @@ class LimitSets:
     clip_adr: np.ndarray
     clip_lo: np.ndarray
     clip_hi: np.ndarray
+    # Anvil: joint couplings (the rig's joint equalities, e.g. the Inspire F1's mimic joints), q[f] = a + b * q[d].
+    # The clip treats every joint alone, so a driver clipped at its limit would leave its follower off the ratio.
+    cpl_f: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=int))  # follower qpos address
+    cpl_d: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=int))  # driver qpos address
+    cpl_a: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    cpl_b: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
     @classmethod
     def from_model(cls, model: mujoco.MjModel) -> LimitSets:
@@ -255,7 +261,9 @@ class LimitSets:
         def cols(rows, k):
             return np.array([r[k] for r in rows], dtype=int if k == 0 else float)
 
-        return cls(cols(wrap, 0), cols(wrap, 1), cols(wrap, 2), cols(clip, 0), cols(clip, 1), cols(clip, 2))
+        limits = cls(cols(wrap, 0), cols(wrap, 1), cols(wrap, 2), cols(clip, 0), cols(clip, 1), cols(clip, 2))
+        limits.cpl_f, limits.cpl_d, limits.cpl_a, limits.cpl_b = _joint_couplings(model, limits)  # Anvil
+        return limits
 
     def violation(self, q: np.ndarray) -> float:
         """Largest excursion beyond [lo, hi] among the clipped (non-wrapping) joints; 0 if none."""
@@ -270,6 +278,57 @@ class LimitSets:
             q[self.wrap_adr] = self.wrap_lo + np.mod(q[self.wrap_adr] - self.wrap_lo, self.wrap_w)
         if self.clip_adr.size:
             q[self.clip_adr] = np.clip(q[self.clip_adr], self.clip_lo, self.clip_hi)
+        self.couple(q)  # Anvil
+
+    def couple(self, q: np.ndarray) -> None:
+        """Anvil: in place on (..., nq), every coupled joint set from its (already projected) driver; no-op without
+        couplings. `_joint_couplings` checks that the result stays inside the follower's range."""
+        if self.cpl_f.size:
+            q[..., self.cpl_f] = self.cpl_a + self.cpl_b * q[..., self.cpl_d]
+
+
+def _joint_couplings(model: mujoco.MjModel, limits: LimitSets) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Anvil: (follower, driver qpos address, a, b) of every active joint equality, so that q[f] = a + b * q[d].
+
+    MuJoCo's joint equality is y - y0 = c0 + c1 (x - x0) + ..., with x0, y0 the qpos0 values. Only what `couple` can
+    re-impose exactly is accepted: two joints, a linear polycoef, no wrapping joint, no follower that drives or follows
+    another coupling, and a driver range that keeps the follower inside its own range. Anything else raises.
+    """
+    wrap = set(limits.wrap_adr.tolist())
+    clip = {int(a): (lo, hi) for a, lo, hi in zip(limits.clip_adr, limits.clip_lo, limits.clip_hi, strict=True)}
+    rows = []
+    for i in range(model.neq):
+        if model.eq_type[i] != mujoco.mjtEq.mjEQ_JOINT or not model.eq_active0[i]:
+            continue
+        name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_EQUALITY, i) or f"#{i}"
+        j1, j2 = int(model.eq_obj1id[i]), int(model.eq_obj2id[i])
+        c = np.asarray(model.eq_data[i][:5], dtype=float)
+        if j2 < 0 or c[1] == 0.0 or np.any(c[2:] != 0.0):
+            raise ValueError(f"[IK] joint equality {name!r}: only two joints with a linear, non-zero polycoef")
+        f, d = int(model.jnt_qposadr[j1]), int(model.jnt_qposadr[j2])
+        if f in wrap or d in wrap:
+            raise ValueError(f"[IK] joint equality {name!r}: a wrapping hinge cannot be coupled")
+        b = float(c[1])
+        a = float(model.qpos0[f]) + float(c[0]) - b * float(model.qpos0[d])
+        if f in clip:
+            if d not in clip:
+                raise ValueError(f"[IK] joint equality {name!r}: limited follower with an unlimited driver")
+            y_lo, y_hi = sorted((a + b * clip[d][0], a + b * clip[d][1]))
+            if y_lo < clip[f][0] or y_hi > clip[f][1]:
+                raise ValueError(
+                    f"[IK] joint equality {name!r}: the driver range gives the follower [{y_lo:.4f}, {y_hi:.4f}], "
+                    f"outside its range [{clip[f][0]:.4f}, {clip[f][1]:.4f}]"
+                )
+        rows.append((f, d, a, b))
+    followers, drivers = [r[0] for r in rows], {r[1] for r in rows}
+    if len(set(followers)) != len(followers) or drivers & set(followers):
+        raise ValueError("[IK] joint equalities: a joint follows two drivers or a follower drives another one")
+    return (
+        np.array([r[0] for r in rows], dtype=int),
+        np.array([r[1] for r in rows], dtype=int),
+        np.array([r[2] for r in rows], dtype=float),
+        np.array([r[3] for r in rows], dtype=float),
+    )
 
 
 def hinge_table(model: mujoco.MjModel, arti: dict[str, np.ndarray]) -> list[tuple[int, np.ndarray]]:

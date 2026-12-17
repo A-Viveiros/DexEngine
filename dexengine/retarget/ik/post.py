@@ -63,6 +63,7 @@ def smooth(model: mujoco.MjModel, raw: np.ndarray, limits: LimitSets, dt: float)
         s[:, a + 3 : a + 7] = quat / np.maximum(np.linalg.norm(quat, axis=1, keepdims=True), 1e-12)
     if limits.clip_adr.size:
         s[:, limits.clip_adr] = np.clip(s[:, limits.clip_adr], limits.clip_lo, limits.clip_hi)
+    limits.couple(s)  # Anvil: coupled joints back on their driver's ratio after the clip
     qvel = np.array([_diff(model, s[i - 1], s[i], dt) for i in range(1, s.shape[0])])
     return Smoothed(qpos=s[1:], qvel=qvel)
 
