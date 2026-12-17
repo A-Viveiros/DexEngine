@@ -366,7 +366,7 @@ def _collect_result_rows(hand, campaign, root):
     out_ds = P.run_path("run_rl_results_ds", hand, root=root, campaign=campaign)
     out_cl = P.run_path("run_rl_results_clips", hand, root=root, campaign=campaign)
     HR.assert_writable(out, hand, root=root)
-    base = Path(root if root is not None else P.WT)
+    base = Path(root if root is not None else P.run_root())
     rows, res, bds = [], {}, collections.defaultdict(list)
     for b in man["bundles"]:
         b = dict(b, hand=hand)

@@ -47,6 +47,7 @@ retarget = [
     "matplotlib==3.10.7",
     "imageio==2.37.2",
     "imageio-ffmpeg==0.6.0",
+    "pycollada==0.9.2",
     "pymeshlab==2025.7",
     "trimesh==4.9.0",
     "coacd==1.0.7",

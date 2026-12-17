@@ -21,6 +21,24 @@ from dexengine.placement.collision import det_math as D
 _AXIS = {"JointModelRX": (1.0, 0.0, 0.0), "JointModelRY": (0.0, 1.0, 0.0), "JointModelRZ": (0.0, 0.0, 1.0)}
 
 
+def _unaligned_axis(model, joint_id: int) -> np.ndarray:
+    """Axis of a RevoluteUnaligned joint, in the joint frame.
+
+    LOCAL PATCH (aarch64 / DGX Spark): the bake server runs in the Isaac Lab venv, which on aarch64 has pinocchio 2.7
+    (pinocchio >= 3 needs numpy 2, Isaac Sim 5.1 needs numpy 1.26). pinocchio 2.7 has no ``JointModel.extract()``, so
+    there the axis is read from the joint's own column of its LOCAL-frame Jacobian (angular rows), which equals the
+    stored axis bit for bit (checked against ``extract().axis`` on pinocchio 4.0.0, 2000 random axes).
+    """
+    jm = model.joints[joint_id]
+    if hasattr(jm, "extract"):
+        return np.asarray(jm.extract().axis, float)
+    import pinocchio as pin
+
+    q = pin.neutral(model)
+    jac = np.asarray(pin.computeJointJacobian(model, model.createData(), q, joint_id)).reshape(6, -1)
+    return np.array(jac[3:, jm.idx_v], dtype=float)
+
+
 class DetFK:
     """Static data of a pinocchio Model → batched det_math FK. q is (..., nq) in the model's configuration order."""
 
@@ -38,13 +56,14 @@ class DetFK:
             if kind in _AXIS:
                 self.axis[i] = _AXIS[kind]
             elif kind == "JointModelRevoluteUnaligned":
-                self.axis[i] = np.asarray(jm.extract().axis, float)
+                self.axis[i] = _unaligned_axis(model, i)
             else:
                 raise ValueError(f"[DET_FK] joint {model.names[i]} is {kind} — only revolute joints are implemented")
             if jm.nq != 1:
                 raise ValueError(f"[DET_FK] joint {model.names[i]} has nq {jm.nq}")
             self.iq[i] = int(jm.idx_q)
-        self.f_parent = [int(f.parentJoint) for f in model.frames]
+        # LOCAL PATCH (aarch64): pinocchio 2.7 (Isaac Lab venv, see _unaligned_axis) names a frame's joint `parent`.
+        self.f_parent = [int(f.parentJoint if hasattr(f, "parentJoint") else f.parent) for f in model.frames]
         self.fR = np.array([np.asarray(f.placement.rotation, float) for f in model.frames])
         self.fp = np.array([np.asarray(f.placement.translation, float) for f in model.frames])
         # support path (root → joint) of every joint

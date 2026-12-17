@@ -161,7 +161,7 @@ def run_loop(ctx: Ctx, tick_s: float, once: bool = False, change_why: str = "", 
         ctx.ident_first = (old or {}).get("ident_first") or LF.ident_of(old or dict(train_fp=ctx.train0, **ctx.ident))
         # the judge reservation before any settings or resume row: a refused reservation (rc 2) leaves no swap row, and
         # the drain request stays
-        ok, why = CH.reserve_judges(ctx.judge_gpus, os.getpid(), ctx.campaign)
+        ok, why = CH.reserve_judges(CH.judge_only_gpus(ctx.train_gpus, ctx.judge_gpus), os.getpid(), ctx.campaign)
         if not ok:
             print(f"[TICK] ✗ could not reserve judge GPUs {ctx.judge_gpus} for judging only — {why}", flush=True)
             return 2
@@ -192,7 +192,7 @@ def run_loop(ctx: Ctx, tick_s: float, once: bool = False, change_why: str = "", 
             return _loop(ctx, ldir, hand, tick_s, once)
         finally:
             with contextlib.suppress(Exception):
-                CH.unreserve_judges(ctx.judge_gpus, os.getpid())
+                CH.unreserve_judges(CH.judge_only_gpus(ctx.train_gpus, ctx.judge_gpus), os.getpid())
 
 
 def _mark(ldir: Path, ctx: Ctx, hand: str, last: dict, n: int, tick_s: float, word: str, why: str, errs: int) -> None:

@@ -211,11 +211,12 @@ def _quarantine_one(ds: str, emb: str, unit: str, label: str = "", shared: bool 
     for side in ("right", "left"):
         # both sides' wrist files have the same name (<piece>.npz); the layer's side folders are kept so one never
         # overwrites the other.
-        for lbl, f in (
-            (f"wrist/wrist_poses_{side}", wb / f"wrist_poses_{side}" / f"{unit}.npz"),
-            ("contact_all", _P.sidecar_file("contact_all", ds, unit, side, HAND)),
-            ("contact_base", _P.sidecar_file("contact_base", ds, unit, side, HAND)),
-        )[: 3 if shared else 1]:
+        files = [(f"wrist/wrist_poses_{side}", wb / f"wrist_poses_{side}" / f"{unit}.npz")]
+        # LOCAL PATCH: resolve the sidecar paths only when they are moved. sidecar_file() enforces the stage-1 order
+        # guard, so resolving contact_base eagerly (then slicing it away) killed step 2e, which runs before step 5.
+        if shared:
+            files += [(lyr, _P.sidecar_file(lyr, ds, unit, side, HAND)) for lyr in ("contact_all", "contact_base")]
+        for lbl, f in files:
             if f.is_file():
                 (dst / lbl).mkdir(parents=True, exist_ok=True)
                 shutil.move(str(f), str(dst / lbl / f.name))

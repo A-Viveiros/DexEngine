@@ -46,3 +46,6 @@ MUJOCO_LOG.TXT
 /assets/robots/hands/*/mjcf/*.xml
 /assets/robots/hands/*/mjcf/assets/
 /assets/robots/full_robot_gen/
+clips.txt
+clips.txt.canon
+tests/

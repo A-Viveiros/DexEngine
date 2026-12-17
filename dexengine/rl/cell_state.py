@@ -103,8 +103,10 @@ def host_gpu_count(label: str) -> int:
 
 def gpu_split(judge_spec: str, train_spec: str = "", n_gpus: int | None = None) -> tuple[str, list[str], list[str]]:
     """(host, training GPUs, judge GPUs) from host-qualified specs `<host>:<i,j,…>` (`last` = the host's last GPU).
-    judge_spec names the judge GPUs; train_spec "" = every other GPU of that host. The host's GPU count is measured
-    (host_gpu_count) unless given. Both sides non-empty, disjoint, on one host, in range; else dies."""
+    judge_spec names the judge GPUs; train_spec "" = every other GPU of that host, or on a one-GPU host that GPU shared
+    by training and judging (judge_only_gpus then reserves nothing; a run's final judges wait for its training to end).
+    The host's GPU count is measured (host_gpu_count) unless given. Both sides non-empty, disjoint unless shared, on
+    one host, in range; else dies."""
 
     def parse(spec: str) -> tuple[str, list[str]]:
         host, sep, gs = spec.partition(":")
@@ -120,9 +122,11 @@ def gpu_split(judge_spec: str, train_spec: str = "", n_gpus: int | None = None) 
         if th != host:
             raise SystemExit(f"[campaign] training GPU host {th} ≠ judge GPU host {host} — one host only")
     else:
-        tg = [str(i) for i in range(n) if str(i) not in jg]
+        tg = [str(i) for i in range(n) if str(i) not in jg] or (list(jg) if n == 1 else [])
+    shared = n == 1 and not train_spec and tg == jg
     bad = [x for x in tg + jg if not x.isdigit() or int(x) >= n]
-    if bad or not tg or not jg or set(tg) & set(jg) or len(set(tg)) != len(tg) or len(set(jg)) != len(jg):
+    overlap = bool(set(tg) & set(jg)) and not shared
+    if bad or not tg or not jg or overlap or len(set(tg)) != len(tg) or len(set(jg)) != len(jg):
         raise SystemExit(
             f"[campaign] {host} ({n} GPUs): training {tg} · judge {jg} — empty, overlapping or out of range {bad}"
         )
@@ -372,15 +376,26 @@ def code_tree(tree: Path | None = None, rev: str = "HEAD") -> str:
     return out
 
 
+def judge_only_gpus(train_gpus: list[str], judge_gpus: list[str]) -> list[str]:
+    """The judge GPUs the loop reserves judge-only: those that do not also train (a one-GPU host shares its GPU,
+    gpu_split)."""
+    return [g for g in judge_gpus if g not in train_gpus]
+
+
 def reserve_judges(gpus: list[str], pid: int, campaign: str) -> tuple[bool, str]:
     """The judge-only reservation of the campaign's judge GPUs (host gate kind rsv, bound to the loop's pid): training
-    and data claims, holds and the data lanes' room skip them. Returns (ok, why); idempotent for the same pid."""
+    and data claims, holds and the data lanes' room skip them. Returns (ok, why); idempotent for the same pid. No GPU
+    = nothing to reserve."""
+    if not gpus:
+        return True, ""
     r = gate("reserve", " ".join(gpus), str(pid), campaign)
     return r.returncode == 0, r.stderr.strip()
 
 
 def unreserve_judges(gpus: list[str], pid: int) -> None:
     """Release the judge-only reservation that reserve_judges made for this pid."""
+    if not gpus:
+        return
     gate("unreserve", " ".join(gpus), str(pid))
 
 

@@ -109,7 +109,7 @@ def write_index(man: dict, campaign: str, root=None) -> tuple[Path, int]:
     hand = man["hand"]
     out = P.run_path("run_rl_index", hand, root=root, campaign=campaign)
     HR.assert_writable(out, hand, root=root)
-    base = Path(root if root is not None else P.WT)
+    base = Path(root if root is not None else P.run_root())
     rows = []
     for b in man["bundles"]:
         cell = bundle_dir(hand, campaign, b, root).relative_to(base)

@@ -178,7 +178,11 @@ host_gate_claim() { # see the header
       [ "$kind" = gpu ] && [ "$(awk '{print $3}' "$LOCKDIR/hold$g.claim" 2>/dev/null)" = "$run" ] || continue
     fi
     used=$(timeout 30 nvidia-smi -i "$g" --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ')   # inside the lock: a timeout keeps a hung nvidia-smi from blocking the gate forever
-    [[ "$used" =~ ^[0-9]+$ ]] && [ "$used" -lt 500 ] || continue
+    # LOCAL PATCH (DGX Spark / GB10): a unified-memory GPU reports memory.used as [N/A]. There the claims above and the
+    # host MemAvailable gate are the guards (GPU memory is host memory); every other GPU keeps the 500 MiB rule.
+    if [ "$used" != "[N/A]" ]; then
+      [[ "$used" =~ ^[0-9]+$ ]] && [ "$used" -lt 500 ] || continue
+    fi
     echo "$hold $now $run $alias $res $ramp" > "$LOCKDIR/$kind$g.claim"; exec {fd}>&-; echo "$g"; return 0
   done
   echo "no free GPU (candidates $gpus)" >&2; exec {fd}>&-; return 1
