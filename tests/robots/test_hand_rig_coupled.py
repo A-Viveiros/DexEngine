@@ -179,8 +179,9 @@ def test_f1_coupling_holds_when_the_ik_pulls_the_fingertips(f1_rig: Path) -> Non
 
 
 @pytest.mark.parametrize("hand", sorted(R.RETARGET_HAND_ASSETS))
-def test_upstream_rig_unchanged(hand: str, tmp_path: Path) -> None:
-    """Our builder changes are a no-op for the upstream hands: a fresh rig has the registered hash.
+def test_rig_has_its_registered_hash(hand: str, tmp_path: Path) -> None:
+    """A fresh rig has the hash registered for it: our builder changes are a no-op for the upstream hands, and the
+    F1 rig is the one registered.
 
     Args:
         hand: A hand of layout.RETARGET_HAND_ASSETS.

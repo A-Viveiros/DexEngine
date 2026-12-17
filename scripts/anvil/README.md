@@ -12,10 +12,12 @@ O plano completo está em [`plans/inspire-f1-dof.md`](../../plans/inspire-f1-dof
 | 1.1 | Ficheiros da F1 em `data/_stage/inspire_f1/`, tal como a empresa os exporta | Feito |
 | 1.2 | Campo `finger_joint_order_right` na ficha das mãos (`HandSpec`), com testes | Feito |
 | 1.3–1.5 | A F1 registada no DexEngine (ficha da mão, mount, prior) | Feito |
-| 2–9 | Rig, IK, URDF combinado, reparação f0, colocação, RL, USD, comparação com a XHand | Por fazer |
+| 2 | Rig da F1: atuadores só nos 6 motores, as 6 acopladas presas ao motor, testes, hash registado | Feito |
+| 4 | RB-Y1 + F1 inteiro (feito antes do 3: não precisa de dados) | A seguir |
+| 3, 5–9 | IK, reparação f0, colocação, RL, USD, comparação com a XHand | Por fazer |
 
-O DexEngine já reconhece a F1 (`rby1_inspire_f1`), mas ainda não a consegue processar: o rig recusa as 12 juntas
-(passo 2).
+O DexEngine já constrói o rig da F1 e o URDF combinado RB-Y1 + F1. O passo 3 (IK) precisa de um dataset e do
+modelo MANO nesta máquina.
 
 ## A F1 em resumo
 
@@ -46,8 +48,8 @@ python3 -m venv .venv
 # robô e mãos do upstream (descarregados dos repositórios públicos dos fabricantes, com sha256)
 .venv/bin/python -m dexengine.robots.vendor fetch --data-root "$PWD" --only rby1,sharpa_wave,dg5f_s,wuji2,wuji2_body,xhand_pro,zed_mini
 .venv/bin/python -m dexengine.robots.vendor check --data-root "$PWD"    # tem de dar problems=0
-# rigs + URDF combinados (CPU). Até ao passo 2, nomeia as 4 mãos: sem --hands o build tenta também o rig da F1,
-# que ainda recusa as 12 juntas, e para antes das mãos que vêm depois dela.
+# rigs + URDF combinados (CPU) das 4 mãos do upstream. Aqui nomeiam-se as 4 porque os ficheiros da F1 só existem depois
+# do passo 1.1; a partir daí o build completo (sem --hands) faz também a F1 (passo 2).
 .venv/bin/python -m dexengine.robots.vendor build --data-root "$PWD" --hands dg5f_s,sharpa_wave,wuji2,xhand_pro
 ```
 
@@ -169,8 +171,32 @@ Verificação:
 ```bash
 .venv/bin/python -m dexengine.core.paths --what combo-ids        # inclui rby1_inspire_f1
 .venv/bin/python dexengine/robots/hand_rig.py inspire_f1 --dry-run
-# esperado (até ao passo 2): as pontas passam, depois ValueError "… (length 6 vs 12)" em _add_actuators
+# esperado: as pontas passam; joints 12, actuators 12, couplings 6 por lado (desde o passo 2)
 ```
+
+## Passo 2: o rig da F1
+
+O rig é o modelo MuJoCo da mão que a IK (fase 1) usa. O construtor `dexengine/robots/hand_rig.py` exigia um motor por
+junta; agora (alterações marcadas com "Anvil:"):
+
+| Etapa | O quê |
+| --- | --- |
+| 2.1 + 2.2 | Compara as juntas do modelo com `finger_joint_order_right` (as 12) e põe motores só nas 6 com motor |
+| 2.3 | Prende cada acoplada ao motor com uma regra rígida `<equality><joint>` (acoplada = razão × motor), em `right.xml` e `left.xml`; o `bimanual.xml` herda-as |
+| 2.4 | Testes em `tests/robots/test_hand_rig_coupled.py` |
+| 2.5 | Rig na pasta oficial e hash registado em `RETARGET_HAND_ASSETS` (`dexengine/core/layout/registry.py`) |
+
+A regra é quase rígida (`solimp 0.999 0.9999`): medido com a IK a puxar as pontas para posturas impossíveis, a
+acoplada fica a ≤ 0,16° da razão; com a rigidez por defeito do MuJoCo chegava a 30°. As mãos sem acopladas não ganham
+nenhuma regra, por isso os 4 rigs do upstream ficam iguais byte a byte (o teste confirma os hashes).
+
+```bash
+.venv/bin/python -m dexengine.robots.vendor build --data-root "$PWD"   # 5 rigs (todos com o hash registado) + URDF combinados
+.venv/bin/python -m pytest tests -q                                    # inclui os testes do rig (precisam de data/, sem GPU)
+```
+
+Por ser feito: o `palm_site_offset` da F1 fica 0 até se medir depois do passo 3 (a ferramenta do upstream que o mede
+não vem no repositório; escreve-se uma em `scripts/anvil/`).
 
 ## Onde fica cada coisa
 

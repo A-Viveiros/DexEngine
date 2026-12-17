@@ -217,6 +217,19 @@ RETARGET_HAND_ASSETS: dict[str, RetargetHandAsset] = {
         "`<joint` 27 = default 1 + free 6 + fingers 20 (same count as the first-generation wuji). "
         "Palm site pose = the MANO wrist frame of the hardware setup (HandSpec.palm_site_mano_frame).",
     ),
+    # Anvil: Inspire RH56F1, the first coupled hand (6 motors + 6 coupled joints held by the rig's joint equalities).
+    # Same hash rule as above. Build source = the company URDF as exported, staged (not in git) by
+    # scripts/anvil/stage_inspire_f1.sh; palm_site_offset 0 until the palm site is measured (after IK step 3).
+    "inspire_f1": RetargetHandAsset(
+        "inspire_f1",
+        "2587202f6c30f85bcf953240b5bb3f4fa0a116158781e9c03e54b93ab32b1c68",
+        18,
+        "canon",
+        "inspire_f1",
+        "Inspire RH56F1 12 joints / 6 motors. Rig assets/robots/hands/inspire_f1/mjcf/ (rig builder, hand inspire_f1 · "
+        "build source data/_stage/inspire_f1/inspire_rh56f1_{side}_description/urdf/RH56F1_{side}.urdf). "
+        "Joints 18 = free 6 + fingers 12 (6 motors + 6 coupled); right.xml also holds 6 <equality><joint> constraints.",
+    ),
 }
 
 
