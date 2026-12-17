@@ -13,8 +13,9 @@ O plano completo está em [`plans/inspire-f1-dof.md`](../../plans/inspire-f1-dof
 | 1.2 | Campo `finger_joint_order_right` na ficha das mãos (`HandSpec`), com testes | Feito |
 | 1.3–1.5 | A F1 registada no DexEngine (ficha da mão, mount, prior) | Feito |
 | 2 | Rig da F1: atuadores só nos 6 motores, as 6 acopladas presas ao motor, testes, hash registado | Feito |
-| 4 | RB-Y1 + F1 inteiro (feito antes do 3: não precisa de dados) | A seguir |
-| 3, 5–9 | IK, reparação f0, colocação, RL, USD, comparação com a XHand | Por fazer |
+| 4 | RB-Y1 + F1 inteiro, lado a lado com RB-Y1 + XHand (feito antes do 3: não precisa de dados) | Feito |
+| 3 | IK: a razão das acopladas reposta depois do corte pelos limites; fase 1 em clips | A seguir |
+| 5–9 | IK, reparação f0, colocação, RL, USD, comparação com a XHand | Por fazer |
 
 O DexEngine já constrói o rig da F1 e o URDF combinado RB-Y1 + F1. O passo 3 (IK) precisa de um dataset e do
 modelo MANO nesta máquina.
@@ -197,6 +198,28 @@ nenhuma regra, por isso os 4 rigs do upstream ficam iguais byte a byte (o teste 
 
 Por ser feito: o `palm_site_offset` da F1 fica 0 até se medir depois do passo 3 (a ferramenta do upstream que o mede
 não vem no repositório; escreve-se uma em `scripts/anvil/`).
+
+## Passo 4: RB-Y1 + F1 inteiro
+
+Sem código novo: o `vendor build` já gera o URDF combinado `assets/robots/full_robot_gen/rby1_inspire_f1/` (fora do
+git). Verificado a 17 dez. 2026:
+
+| Verificação | Resultado |
+| --- | --- |
+| Mount (lado a lado com RB-Y1 + XHand, mesmas câmaras) | A F1 fica com a mesma orientação da XHand nos dois lados: palma para trás, polegar para o tronco, dedos para baixo; a base da mão no mesmo ponto. Continua provisório: nenhuma das duas tem o mount do robô real medido |
+| `<mimic>` no URDF combinado | 12 (6 por mão), com as razões da ficha — é daqui que o Isaac tira o acoplamento (passo 8) |
+| `ARM_REACH` (alcance a partir do ombro, `placement/collision/torso_split.py`) | **A F1 chega mais longe**: 0,9355 m contra 0,9155 m da XHand (o valor declarado) |
+
+**Consequência do `ARM_REACH` (decidir no passo 6).** O upstream usa um só alcance por braço (o maior entre as mãos
+registadas) para recortar o tronco na colocação, e a impressão digital do colisor do braço inclui todas as mãos. Com
+a F1 construída, a verificação do alcance falha e a fase 2 desta branch para, para qualquer mão. Não afeta a Camada 0
+(`v0.6-anvil`). Recomendado: declarar 0,9355 m (F1), como o desenho do upstream prevê; custo: a fase 2 da XHand nesta
+branch deixa de ser igual à da Camada 0, por isso corre-se a XHand também nesta branch para a comparação.
+
+**Ver as imagens:** as peças do RB-Y1 estão em `.dae` (COLLADA), que o MuJoCo não lê; para as imagens converteram-se
+para `.obj` com `trimesh` + `pycollada`, numa pasta à parte. O medidor de alcance do DexEngine também lê os `.dae` e
+precisa do `pycollada`, que o ambiente de retargeting não tem nem o `pyproject.toml` declara (confirmar no passo 6 se o
+ambiente Isaac o traz).
 
 ## Onde fica cada coisa
 
