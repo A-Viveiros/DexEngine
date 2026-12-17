@@ -34,7 +34,7 @@ retarget = [
     "mujoco-warp @ git+https://github.com/google-deepmind/mujoco_warp@dde89450a160ad0ccd12c6b95ff4ca88ccc723ee",
     # Step 4 (D24, dexengine/data/objects/hull.py) reads object USDs with pxr under the retargeting interpreter; the
     # same pin as the isaac extra and the recorded retargeting environment.
-    "usd-core==25.11",
+    "usd-core",
     # The canonical CoACD decomposition (dexengine/retarget/decompose) checks its OpenMP pool with threadpoolctl; the
     # recorded retargeting environment has 3.6.0 (there as a scikit-learn dependency).
     "threadpoolctl==3.6.0",
@@ -56,14 +56,14 @@ retarget = [
     # The stage-4 `assets` tool (dexengine/record/looks/augvis/assets.py, run by scripts/stage4_record.py under this
     # interpreter) reads HDRIs with cv2; the version of the recorded retargeting environment.
     "opencv-python==4.11.0.86",
-    "open3d==0.19.0",
+    "open3d",
     "smplx==0.1.28",
     "pin==4.0.0",
     "chumpy @ git+https://github.com/mattloper/chumpy.git@580566eafc9ac68b2614b64d6f7aaa84eebb70da",
 ]
 # Extra packages on top of an Isaac Lab environment (RL, placement judge, IK pool, USD bake, bake server).
 isaac = [
-    "usd-core==25.11",
+    "usd-core",
     "mujoco==3.4.0",
     "mujoco-warp @ git+https://github.com/google-deepmind/mujoco_warp@dde89450a160ad0ccd12c6b95ff4ca88ccc723ee",
     "coacd==1.0.7",
