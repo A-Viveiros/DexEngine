@@ -14,11 +14,12 @@ O plano completo está em [`plans/inspire-f1-dof.md`](../../plans/inspire-f1-dof
 | 1.3–1.5 | A F1 registada no DexEngine (ficha da mão, mount, prior) | Feito |
 | 2 | Rig da F1: atuadores só nos 6 motores, as 6 acopladas presas ao motor, testes, hash registado | Feito |
 | 4 | RB-Y1 + F1 inteiro, lado a lado com RB-Y1 + XHand (feito antes do 3: não precisa de dados) | Feito |
-| 3 | IK: a razão das acopladas reposta depois do corte pelos limites; fase 1 em clips | 3.1–3.3 feitos (mão sintética); 3.4 (clips verdadeiros) à espera dos dados |
+| 3 | IK: a razão das acopladas reposta depois do corte pelos limites; fase 1 em clips | Feito (3.4 na Spark, HOT3D); falta medir o `palm_site_offset` |
 | 5–9 | IK, reparação f0, colocação, RL, USD, comparação com a XHand | Por fazer |
 
 O DexEngine já constrói o rig da F1 e o URDF combinado RB-Y1 + F1, e a fase 1 (IK) já corre com a F1 sem quebrar o
-acoplamento. Falta corrê-la em clips verdadeiros (3.4), que precisa de um dataset e do modelo MANO.
+acoplamento, também em clips verdadeiros do HOT3D (3.4, na DGX Spark). A seguir: o `palm_site_offset` (N10) e a
+fase 2 (o braço: passos 5 e 6).
 
 ## A F1 em resumo
 
@@ -265,6 +266,54 @@ média (até 77 mm a pegar) e 42–68 % dos frames ficam válidos; a XHand fica 
 da F1, não o tamanho: palma comprida (136 mm até ao nó do médio, contra 93 na mão sintética) e dedos curtos de 2
 falanges (75 mm contra 97) que, no máximo, fecham em gancho com as pontas a ~95 mm da palma; o polegar não se recolhe.
 A IK compensa mexendo a palma. Detalhe no N10 e em `proporcoes_maos.png` (pasta da Academy). Ver na 3.4.
+
+**Resultados da 3.4** (17 dez. 2026; HOT3D, sequência `P0001_10a27bf7`, 20 clips, na DGX Spark; registo visual em
+`logs-visuais/passo3-ik/fase1-real/` da pasta da Academy, com vídeos e cenas interativas do Rerun):
+
+| Verificação | F1 | XHand (mesmos clips, corrida do Afonso) |
+| --- | --- | --- |
+| Critério 1 (pior acoplada, todas as linhas) | 0,000° | — |
+| Palma, média por clip (direita/esquerda) | 47 / 45 mm | 8 / 11 mm |
+| Pontas, média | 8,7 mm | 4,8 mm |
+| Frames válidos (palma < 5 cm) | 54 %; nos frames de agarrar 53 % (0–100 % por clip) | 100 % |
+
+A IK da F1 nos 20 clips levou 45 s (`reretarget`, 6 processos). O erro da palma da F1 é quase constante (N10): a
+hipótese de trabalho é o `palm_site_offset` por medir.
+
+## Correr na DGX Spark (a partir de 17 dez. 2026)
+
+A Spark (`academy@192.168.10.13`, aarch64 + GB10) é partilhada. A cópia do Afonso
+(`~/phase3_groupA/academy-ai/phases/phase-3/src/DexEngine`, branch `spark_run`, com alterações dele por gravar) e o
+contentor `dexengine-dev` dele **não se mexem**. O nosso montado é:
+
+| O quê | Onde (na Spark) |
+| --- | --- |
+| Clone nosso do DexEngine, branch `f1-spark-run` (= `f1-coupled-hand` + `v0.6-anvil` + `spark_run` do Afonso + o hash aarch64 da F1, N11) | `~/phase3_groupA/f1-DexEngine` |
+| Ficheiros da F1 (copiados do PC por `scp`, sha256 iguais) | `~/phase3_groupA/f1-DexEngine/data/_stage/inspire_f1/` |
+| Raiz de dados nossa: ligações só de leitura para `hot3d/mano` e `hot3d/assets` do Afonso | `~/phase3_groupA/f1-root` (`data/hot3d/{mano,assets}`, `precompute/`, `logs/`) |
+| Contentor nosso, da imagem `dexengine:dev` do Afonso, sem GPU, 8 CPUs | `f1-dexengine` |
+
+```bash
+# contentor (uma vez; os dados do Afonso montados só para leitura no mesmo caminho absoluto, para as ligações servirem)
+docker run -d --name f1-dexengine --cpus 8 --shm-size 8g \
+  -e DEXENGINE_MAIN_ROOT=/data -e RETARGET_PY=/opt/venvs/retarget/bin/python -e ISAACLAB_DIR=/opt/IsaacLab \
+  -e DEXENGINE_BLAS_PIN_SKIP=1 -e DEXENGINE_ARM=rby1 -e DEXENGINE_HAND=inspire_f1 \
+  -v /home/academy/phase3_groupA/f1-DexEngine:/workspace/DexEngine \
+  -v /home/academy/phase3_groupA/f1-root:/data \
+  -v /home/academy/phase3_groupA/academy-ai/phases/phase-3/data:/home/academy/phase3_groupA/academy-ai/phases/phase-3/data:ro \
+  -w /workspace/DexEngine dexengine:dev sleep infinity
+# rigs (fetch das fontes públicas; a F1 já está em data/_stage)
+docker exec f1-dexengine bash -lc 'python -m dexengine.robots.vendor fetch --data-root /workspace/DexEngine --only rby1,xhand_pro,zed_mini &&
+  python -m dexengine.robots.vendor build --data-root /workspace/DexEngine --hands inspire_f1,xhand_pro'
+# fase 1 da F1 sobre a camada MANO do HOT3D, e o critério 1
+docker exec f1-dexengine bash -lc 'python -m dexengine.retarget.reretarget hot3d 6 --hand inspire_f1 > /data/logs/reretarget_f1.log 2>&1'
+docker exec f1-dexengine bash -lc 'python scripts/anvil/check_coupling.py --hand inspire_f1 \
+  /data/data/_stage/reretarget_inspire_f1/processed/hot3d/inspire_f1/bimanual/*/0/trajectory_kinematic.npz'
+```
+
+Cuidados: as pastas `precompute/` e `logs/` do contentor do Afonso estão dentro do contentor dele (não no disco); a
+GPU está ocupada pelo RL dele (a fase 1 não precisa); o `--cpus 8` limita o tempo de CPU mas o `nproc` continua a
+dar 20, por isso dar a cada comando um número fixo de processos.
 
 ## Onde fica cada coisa
 
