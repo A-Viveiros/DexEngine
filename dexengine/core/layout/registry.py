@@ -221,14 +221,14 @@ RETARGET_HAND_ASSETS: dict[str, RetargetHandAsset] = {
     ),
     # Anvil: Inspire RH56F1, the first coupled hand (6 motors + 6 coupled joints held by the rig's joint equalities).
     # Same hash rule as above. Build source = the company URDF as exported, staged (not in git) by
-    # scripts/anvil/stage_inspire_f1.sh; palm_site_offset 0 until the palm site is measured (after IK step 3).
+    # scripts/anvil/stage_inspire_f1.sh; palm_site_offset measured by scripts/anvil/measure_palm_site.py (step 3, P.3).
     "inspire_f1": RetargetHandAsset(
         "inspire_f1",
         # LOCAL PATCH (aarch64 / DGX Spark, branch f1-spark-run only): the rig as built in the dexengine:dev container.
-        # Canonical x86 hash: 2587202f6c30f85bcf953240b5bb3f4fa0a116158781e9c03e54b93ab32b1c68
+        # Canonical x86 hash: 4905f524f0b5e17fbb19bb1c0d49ee8a709d7588b6110b4066a28a84cf602661
         # Same geometry: right.xml differs only in the two right_plam_1 geoms, where x86 writes quat="1 0 0 0"
         # (identity, the default) and aarch64 omits it; left.xml and bimanual.xml are byte-identical.
-        "fd1b95bdbb3ce7f1630dd3201978118f0f1229465b78397e5ca3690d5825d1e3",
+        "5b061b3d27a5e5f21277ed9a1deb2390a5d9f56c66776eff0314ba58e81035ea",
         18,
         "canon",
         "inspire_f1",
