@@ -67,13 +67,31 @@ def _fmt(v):
 _MIRROR_TOL_M = 1e-3
 
 
+def _finger_attachments(urdf: Urdf, palm: str) -> list[str]:
+    """Anvil: the links where the finger chains leave the palm — the child of every moving joint reached from ``palm``
+    through fixed joints only, sorted. Their zero-angle positions are fixed in the palm frame."""
+    kids: dict[str, list[tuple[str, str]]] = {}
+    for child, joint in urdf.parent_joint.items():
+        kids.setdefault(joint.find("parent").get("link"), []).append((child, joint.get("type")))
+    out, todo = [], [palm]
+    while todo:
+        for child, kind in kids.get(todo.pop(), []):
+            (todo if kind == "fixed" else out).append(child)
+    return sorted(out)
+
+
 def _palm_site_offset(spec, side: str, urdf_of_side, vname_of_side) -> np.ndarray:
     """Map HandSpec.palm_site_offset (declared for the right side) to an offset in this side's rig frame.
 
-    Y may be flipped only if the left rig is the Y-mirror of the right one. That assumption is measured, not
-    trusted: the zero-angle FK positions of the links the spec names (palm + 5 tips) in both vendor URDFs must satisfy
-    `p_left == diag(1,-1,1) @ p_right`, otherwise this fails. A hand that is not a mirror cannot use this field —
-    stopping beats emitting a silently wrong palm.
+    Y may be flipped only if the left palm frame is the Y-mirror of the right one. That assumption is measured, not
+    trusted: the zero-angle FK positions of the palm body and of the finger attachments (``_finger_attachments``: where
+    each finger chain leaves the palm) in both vendor URDFs must satisfy `p_left == diag(1,-1,1) @ p_right`, otherwise
+    this fails. A hand whose palm frame is not a mirror cannot use this field — stopping beats emitting a silently wrong
+    palm.
+
+    Anvil: upstream compared the palm and the 5 fingertips. The offset lives in the palm frame, so the fingertips are
+    not what it depends on, and a hand whose left thumb is drawn differently (Inspire F1: fingertip 4.12 mm off, finger
+    attachments ≤ 0.36 mm) was refused for a palm frame that is a mirror. The upstream hands pass both versions.
     """
     off = np.array([float(x) for x in getattr(spec, "palm_site_offset", (0.0, 0.0, 0.0))], dtype=float)
     if side == "right" or not off.any():
@@ -81,8 +99,19 @@ def _palm_site_offset(spec, side: str, urdf_of_side, vname_of_side) -> np.ndarra
 
     right_urdf = urdf_of_side("right")
     left_urdf = urdf_of_side("left")
+    # Anvil: attachments are read off the right vendor URDF; strip its prefix to get the HandSpec (right_) spelling.
+    right_prefix = vname_of_side("right_", "right")
+    attachments = [
+        "right_" + (n[len(right_prefix) :] if n.startswith(right_prefix) else n)
+        for n in _finger_attachments(right_urdf, vname_of_side(spec.palm_fk_body_right, "right"))
+    ]
+    if not attachments:
+        raise ValueError(
+            f"palm_site_offset mirror check: no finger joint hangs from the palm body {spec.palm_fk_body_right!r} "
+            f"through fixed joints — nothing to compare"
+        )
     checked = []
-    for canon in (spec.palm_fk_body_right, *spec.tip_body_names_right):
+    for canon in (spec.palm_fk_body_right, *attachments):
         rn, ln = vname_of_side(canon, "right"), vname_of_side(canon, "left")
         if rn not in right_urdf.links or ln not in left_urdf.links:
             raise ValueError(
