@@ -14,14 +14,14 @@ O plano completo está em [`plans/inspire-f1-dof.md`](../../plans/inspire-f1-dof
 | 1.3–1.5 | A F1 registada no DexEngine (ficha da mão, mount, prior) | Feito |
 | 2 | Rig da F1: atuadores só nos 6 motores, as 6 acopladas presas ao motor, testes, hash registado | Feito |
 | 4 | RB-Y1 + F1 inteiro, lado a lado com RB-Y1 + XHand (feito antes do 3: não precisa de dados) | Feito |
-| 3 | IK: a razão das acopladas reposta depois do corte pelos limites; fase 1 em clips | Feito (3.4 na Spark, HOT3D); em curso: o `palm_site_offset` (P.1–P.5) |
+| 3 | IK: a razão das acopladas reposta depois do corte pelos limites; fase 1 em clips | Fase 1 validada nos 20 clips HOT3D com o ponto novo. P.5.1–P.5.3 feitas, falta o registo no ClickUp |
 | 5 | Camada base com a F1 (5.0 estudo feito; 5.1 limites e cascos dos dedos, N13; 5.2 *initial-pose repair*, f0) | 5.0 feito |
 | 6 | Fase 2: *scene placement*, *screening*, *coarse path*, *arm IK*, *adjustments after the arm IK*, *retiming*, `gate`; corrida na Spark | 6.0 (documentação) feito |
 | 7–9 | RL, USD, comparação com a XHand (só depois da fase 2 validada) | Por fazer |
 
 O DexEngine já constrói o rig da F1 e o URDF combinado RB-Y1 + F1, e a fase 1 (IK) já corre com a F1 sem quebrar o
-acoplamento, também em clips verdadeiros do HOT3D (3.4, na DGX Spark). A seguir: o `palm_site_offset` (N10) e a
-fase 2 (o braço: passos 5 e 6; a cadeia completa está no plano, secção "A fase 2 com a F1").
+acoplamento, também em clips verdadeiros do HOT3D (3.4, na DGX Spark). O próximo passo técnico é o *hand tilt near the table*
+(5.1), antes do *initial-pose repair* (5.2).
 
 ## A F1 em resumo
 
@@ -123,11 +123,11 @@ polegar: a peça `thumb_2` está rodada 7,42° à volta do eixo da junta, e o `t
 6,1 mm (a origem da junta `thumb_3`, no referencial do `thumb_2`, tem o mesmo comprimento dos dois lados, 48,4 mm, mas
 está rodada 7,42°). Fica como desenhado.
 
-**Consequências:**
-- O mount e o `palm_site_offset: [0, 0, 0]` não são afetados: assentam na base (`base_link`), igual dos dois lados.
-- Se, depois do passo 3, a medição do `palm_site_offset` der um valor diferente de 0, o teste de espelho do rig
-  (`robots/rig/sites.py`, 1 mm) falha na mão esquerda por causa do polegar (4,85 mm). Nesse caso a mão esquerda precisa
-  de um valor próprio (campo novo no HandSpec).
+**Consequências para o rig**
+
+- O mount mantém-se. O [teste de espelho](../../dexengine/robots/rig/sites.py#L70) compara a palma e as origens das
+  primeiras juntas móveis dos dedos. A F1 passa com 0,36 mm de desvio máximo (tolerância de 1 mm).
+  Usamos o mesmo `palm_site_offset` dos dois lados, com Y espelhado na esquerda.
 - Os limites e a geometria entram na impressão digital do rig: mudá-los depois obriga a refazer tudo o que já tiver
   sido gerado com a F1.
 
@@ -199,8 +199,9 @@ nenhuma regra, por isso os 4 rigs do upstream ficam iguais byte a byte (o teste 
 .venv/bin/python -m pytest tests -q                                    # inclui os testes do rig (precisam de data/, sem GPU)
 ```
 
-Por ser feito: o `palm_site_offset` da F1 fica 0 até se medir depois do passo 3 (a ferramenta do upstream que o mede
-não vem no repositório; escreve-se uma em `scripts/anvil/`).
+O ponto da palma passou da origem da base para `[-0.0049, 0.0103, 0.0430]` m (direita).
+Ver [medição e resultados](../../plans/palm-site-offset.md). Os hashes da F1 após a alteração são
+`4905f524…` no PC e `5b061b3d…` na Spark (`f1-spark-run`, commit `13cab95`).
 
 ## Passo 4: RB-Y1 + F1 inteiro
 
@@ -236,7 +237,7 @@ da razão. A suavização (`post.smooth`) corta outra vez. Medido na fase 1 verd
 | 3.1 | `dexengine/retarget/ik/model.py`: o `LimitSets` lê as regras de acoplamento do rig **pelo tipo** (`mjEQ_JOINT`) e, depois de cada corte, põe acoplada = razão × motor (método `couple`). `dexengine/retarget/ik/post.py`: a mesma reposição depois do corte da suavização. O `SOLVE_VERSION` fica igual |
 | 3.2 | Testes rápidos em `tests/retarget/test_ik_coupling.py` (dedos de brincar + rigs verdadeiros) |
 | 3.3 | Fase 1 pelos comandos verdadeiros (`python -m dexengine.retarget.scene` + `… .ik`), bimanual, com uma mão humana sintética; verificador do critério 1 em `scripts/anvil/check_coupling.py` (+ `tests/retarget/test_check_coupling.py`) |
-| 3.4 | A fase 1 em clips verdadeiros: precisa dos modelos MANO e do dataset (o HOT3D da Camada 0). Depois mede-se o `palm_site_offset` |
+| 3.4 | *Hand retargeting* nos 20 clips HOT3D da Spark. P.1–P.4 mediram, aplicaram e validaram o ponto da palma |
 
 Decisões: a correção recusa com erro o que não consegue repor exatamente (razão não linear, cadeias, juntas que dão
 a volta, uma gama do motor que levaria a acoplada para fora da sua) em vez de apertar limites às escondidas. As mãos
@@ -262,60 +263,96 @@ registo visual em `~/Work/Datamentors/Academy/dexengine-camada1/logs-visuais/pas
 | XHand, código antigo contra novo | Os 3 `.npz` e o `retarget_diagnostics.json` iguais byte a byte nos 3 clips |
 | Efeito no resto, F1 | Frames válidos iguais; erro médio das pontas muda ≤ 0,04 mm |
 
-**Achado à parte (N10 no plano).** Com uma mão humana do tamanho normal, a palma da F1 fica a 50–59 mm do alvo em
+**Diagnóstico com o ponto antigo (N10 no plano).** Com uma mão humana do tamanho normal, a palma da F1 fica a 50–59 mm do alvo em
 média (até 77 mm a pegar) e 42–68 % dos frames ficam válidos; a XHand fica a 26–32 mm, com 100 %. Com a mão sintética
 ×1,15 a F1 desce para 35 mm (74 %). Não é acoplamento (antigo e novo iguais). A causa medida são as proporções
 da F1, não o tamanho: palma comprida (136 mm até ao nó do médio, contra 93 na mão sintética) e dedos curtos de 2
 falanges (75 mm contra 97) que, no máximo, fecham em gancho com as pontas a ~95 mm da palma; o polegar não se recolhe.
-A IK compensa mexendo a palma. Detalhe no N10 e em `proporcoes_maos.png` (pasta da Academy). Ver na 3.4.
+A IK compensa mexendo a palma. Detalhe no N10 e em `proporcoes_maos.png` (pasta da Academy).
 
-**Resultados da 3.4** (17 dez. 2026; HOT3D, sequência `P0001_10a27bf7`, 20 clips, na DGX Spark; registo visual em
-`logs-visuais/passo3-ik/fase1-real/` da pasta da Academy, com vídeos e cenas interativas do Rerun):
+**Resultados da 3.4 e da P.4** (HOT3D, sequência `P0001_10a27bf7`, 20 clips, DGX Spark, 21 dez. 2026).
+As médias dão o mesmo peso a cada frame. Os quatro clips da calibração fazem parte dos 20.
 
-| Verificação | F1 | XHand (mesmos clips, corrida do Afonso) |
-| --- | --- | --- |
-| Critério 1 (pior acoplada, todas as linhas) | 0,000° | — |
-| Palma, média por clip (direita/esquerda) | 47 / 45 mm | 8 / 11 mm |
-| Pontas, média | 8,7 mm | 4,8 mm |
-| Frames válidos (palma < 5 cm) | 54 %; nos frames de agarrar 53 % (0–100 % por clip) | 100 % |
+| Verificação | F1 ponto antigo | F1 ponto novo | XHand Pro |
+| --- | ---: | ---: | ---: |
+| Erro médio da palma direita / esquerda (mm) | 47,070 / 45,862 | 12,555 / 12,033 | 9,455 / 14,106 |
+| Erro médio das pontas (mm) | 9,33 | 8,35 | 4,87 |
+| Frames válidos (ambas as palmas ≤ 50 mm) | 54,3 % | 100 % | 100 % |
+| Frames válidos entre os que têm contacto humano | 52,6 % | 100 % | 100 % |
 
-A IK da F1 nos 20 clips levou 45 s (`reretarget`, 6 processos). O erro da palma da F1 é quase constante (N10): a
-hipótese de trabalho é o `palm_site_offset` por medir.
+A F1 passou o critério 1 nos 20 clips (pior erro de acoplamento de 0,000057°). Mantemos o ponto novo e voltamos
+a medir o resíduo de 6,16 mm nos 64 clips do passo 9. Gráficos, vídeos e Rerun em
+`logs-visuais/passo3-ik/palm-site/` da Academy.
 
 ## Correr na DGX Spark (a partir de 17 dez. 2026)
 
-A Spark (`academy@192.168.10.13`, aarch64 + GB10) é partilhada. A cópia do Afonso
-(`~/phase3_groupA/academy-ai/phases/phase-3/src/DexEngine`, branch `spark_run`, com alterações dele por gravar) e o
-contentor `dexengine-dev` dele **não se mexem**. O nosso montado é:
+A Spark (`academy@spark-7112`, aarch64 + GB10) é partilhada. Usamos o nosso clone, a nossa raiz de dados e o
+contentor `f1-dexengine`. A cópia, os dados e o contentor `dexengine-dev` do Afonso ficam intactos.
+Os comandos abaixo correm na Spark. A fase 1 usa apenas CPU.
 
 | O quê | Onde (na Spark) |
 | --- | --- |
 | Clone nosso do DexEngine, branch `f1-spark-run` (= `f1-coupled-hand` + `v0.6-anvil` + `spark_run` do Afonso + o hash aarch64 da F1, N11) | `~/phase3_groupA/f1-DexEngine` |
 | Ficheiros da F1 (copiados do PC por `scp`, sha256 iguais) | `~/phase3_groupA/f1-DexEngine/data/_stage/inspire_f1/` |
-| Raiz de dados nossa: ligações só de leitura para `hot3d/mano` e `hot3d/assets` do Afonso | `~/phase3_groupA/f1-root` (`data/hot3d/{mano,assets}`, `precompute/`, `logs/`) |
+| Dados próprios, incluindo o raw do HOT3D e os dois modelos MANO | `/home/academy/phase3_groupA/f1-root` (montado em `/data`) |
 | Contentor nosso, da imagem `dexengine:dev` do Afonso, sem GPU, 8 CPUs | `f1-dexengine` |
 
 ```bash
-# contentor (uma vez; os dados do Afonso montados só para leitura no mesmo caminho absoluto, para as ligações servirem)
+# Criação inicial. Saltar se já existir o contentor f1-dexengine.
 docker run -d --name f1-dexengine --cpus 8 --shm-size 8g \
   -e DEXENGINE_MAIN_ROOT=/data -e RETARGET_PY=/opt/venvs/retarget/bin/python -e ISAACLAB_DIR=/opt/IsaacLab \
   -e DEXENGINE_BLAS_PIN_SKIP=1 -e DEXENGINE_ARM=rby1 -e DEXENGINE_HAND=inspire_f1 \
   -v /home/academy/phase3_groupA/f1-DexEngine:/workspace/DexEngine \
   -v /home/academy/phase3_groupA/f1-root:/data \
-  -v /home/academy/phase3_groupA/academy-ai/phases/phase-3/data:/home/academy/phase3_groupA/academy-ai/phases/phase-3/data:ro \
   -w /workspace/DexEngine dexengine:dev sleep infinity
 # rigs (fetch das fontes públicas; a F1 já está em data/_stage)
 docker exec f1-dexengine bash -lc 'python -m dexengine.robots.vendor fetch --data-root /workspace/DexEngine --only rby1,xhand_pro,zed_mini &&
   python -m dexengine.robots.vendor build --data-root /workspace/DexEngine --hands inspire_f1,xhand_pro'
-# fase 1 da F1 sobre a camada MANO do HOT3D, e o critério 1
-docker exec f1-dexengine bash -lc 'python -m dexengine.retarget.reretarget hot3d 6 --hand inspire_f1 > /data/logs/reretarget_f1.log 2>&1'
-docker exec f1-dexengine bash -lc 'python scripts/anvil/check_coupling.py --hand inspire_f1 \
-  /data/data/_stage/reretarget_inspire_f1/processed/hot3d/inspire_f1/bimanual/*/0/trajectory_kinematic.npz'
 ```
 
-Cuidados: as pastas `precompute/` e `logs/` do contentor do Afonso estão dentro do contentor dele (não no disco); a
-GPU está ocupada pelo RL dele (a fase 1 não precisa); o `--cpus 8` limita o tempo de CPU mas o `nproc` continua a
-dar 20, por isso dar a cada comando um número fixo de processos.
+### Preparação inicial do HOT3D e *hand retargeting* da XHand
+
+Executar uma vez numa raiz sem clips MANO admitidos. **Já feito em `f1-root`.** O leitor procura as gravações
+em `/data/data/hot3d/raw/dataset/` (aqui apenas `P0001_10a27bf7`), os objetos em `dataset/assets/` e os modelos
+`MANO_LEFT.pkl` e `MANO_RIGHT.pkl` em `/data/data/body_models/mano/`. Os dados e os modelos ficam fora do Git.
+
+`read` prepara os clips em `/data/data/_stage/reread_hot3d/processed/hot3d/mano/bimanual/` e escreve os objetos
+em `/data/data/hot3d/assets/objects/`. O `intake` executa a IK da XHand e integra as duas camadas em
+`/data/data/hot3d/mano/` e `/data/data/hot3d/retarget/xhand_pro/`, com o registo em `/data/data/hot3d/INTAKE/`.
+
+```bash
+docker exec -w /workspace/DexEngine -e DEXENGINE_HAND=xhand_pro f1-dexengine bash -lc '
+  set -e
+  PY=/opt/venvs/retarget/bin/python
+  "$PY" -m dexengine.data.read_raw hot3d read --dry
+  "$PY" -m dexengine.data.read_raw hot3d read
+  "$PY" -m dexengine.data.read_raw hot3d intake xhand_pro --dry
+  "$PY" -m dexengine.data.read_raw hot3d intake xhand_pro'
+```
+
+Nesta sequência, esperar `read DONE recordings 1/1`, `stage clips 20`, `pending 0` e depois
+`intake DONE hand xhand_pro`, `canonical mano 20`, `derivations 3`. Se parar, consultar os ficheiros em
+`/data/data/_stage/reread_hot3d/_logs/` antes de repetir. O leitor mantém o P maiúsculo da gravação.
+Para comparar nomes com os clips admitidos, usar `dexengine.core.paths.canonical_clip(nome, "hot3d")`.
+
+### *Hand retargeting* da F1 com a camada MANO já admitida
+
+A F1 usa os mesmos pontos-chave da XHand. O comando usa seis processos e pode reutilizar resultados com a mesma
+impressão digital das entradas. Preservar as pastas `reretarget_inspire_f1_offset0` e `reretarget_inspire_f1_p4`
+das corridas anteriores.
+
+```bash
+docker exec -w /workspace/DexEngine -e DEXENGINE_HAND=inspire_f1 f1-dexengine bash -lc '
+  set -e
+  PY=/opt/venvs/retarget/bin/python
+  F1=/data/data/_stage/reretarget_inspire_f1/processed/hot3d/inspire_f1/bimanual
+  "$PY" -m dexengine.retarget.reretarget hot3d 6 --hand inspire_f1
+  "$PY" scripts/anvil/check_coupling.py --hand inspire_f1 "$F1"/*/0/trajectory_kinematic.npz'
+```
+
+Esperar `20/20 files within 0.5°`. Esta verificação mede o acoplamento. Para medir a palma, seguir o
+[guia de medição](../../plans/palm-site-offset.md#onde-está-e-como-se-corre). A F1 continua em `_stage` até à
+[admissão para a camada base](../../plans/inspire-f1-dof.md).
 
 ## Onde fica cada coisa
 

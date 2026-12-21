@@ -1,22 +1,19 @@
 # Inspire F1: como se mede o `palm_site_offset`
 
-Estado a 21 dez. 2026 · passo 3, etapa P.1 do plano [`inspire-f1-dof.md`](inspire-f1-dof.md) (achado N10) · script
+Estado a 21 dez. 2026 · passo 3, etapas P.1–P.5.3 do plano [`inspire-f1-dof.md`](inspire-f1-dof.md) (achado N10) · script
 [`scripts/anvil/measure_palm_site.py`](../scripts/anvil/measure_palm_site.py)
 
 ## Resumo
 
-O ponto da F1 que a IK da fase 1 cola ao pulso humano deve passar do fundo da flange para
-`palm_site_offset: [-0.0049, 0.0103, 0.0430]` (m). No referencial da base da F1, isto é 43 mm para os dedos, 10 mm
-para o lado do polegar e 5 mm para as costas da mão.
+Mantemos `palm_site_offset: [-0.0049, 0.0103, 0.0430]` m na [ficha da F1](../configs/robots/hands/inspire_f1.yaml).
+O ponto que a IK associa ao pulso humano fica 43 mm para os dedos, 10,3 mm para o polegar e 4,9 mm para as costas
+da mão, a partir da base direita. O rig espelha Y na esquerda. A flange e o mount mantêm-se.
 
-- Medido em 4 clips do HOT3D, no PC, com 2070 linhas por mão.
-- A mão direita e a esquerda (espelhada) concordam a 1,5 mm, por isso um só valor serve as duas.
-- Frames válidos (palma a menos de 5 cm): 54,7 % hoje, 100 % previstos. A previsão supõe que a IK mantém as poses; a
-  prova é voltar a correr a fase 1 na DGX Spark (P.4).
-- Falta: a mesma medição nos 20 clips da Spark; o teste de espelho do rig (P.2); pôr o valor e registar o hash novo
-  do rig (P.3); voltar a correr a fase 1 (P.4).
+Na P.1 estimámos o ponto em quatro clips. Na P.4 repetimos o *hand retargeting* nos 20 clips da mesma gravação.
+Os 5 955 frames passaram no critério da palma, incluindo os 5 418 com contacto humano. A [comparação](#p4-comparação-nos-20-clips)
+mede o resultado da IK depois da alteração.
 
-## O problema: a palma da F1 fica a ~45 mm do pulso humano
+## Antes da correção, a palma da F1 ficava a ~45 mm do pulso humano
 
 Na fase 1 (*hand retargeting*, paper B.1), a IK usa 6 pontos do esqueleto MANO por mão e por frame: o pulso
 (articulação 0) e as 5 pontas dos dedos. Mexe a mão do robô (pose e motores) para que:
@@ -25,14 +22,13 @@ Na fase 1 (*hand retargeting*, paper B.1), a IK usa 6 pontos do esqueleto MANO p
 - o ponto `{side}_palm` da F1 fique sobre o pulso humano, com peso fraco (restrição *weld*,
   [`retarget/ik/model.py`](../dexengine/retarget/ik/model.py)).
 
-As pontas puxam mais, por isso a F1 fica onde as pontas dela batem nas humanas, e o ponto da palma fica onde calhar.
-Na F1 esse ponto está na origem do `right_base_link`, ou seja, no fundo da flange de montagem
-(`palm_site_offset: [0, 0, 0]` em [`configs/robots/hands/inspire_f1.yaml`](../configs/robots/hands/inspire_f1.yaml)).
+As pontas puxam mais, por isso a F1 fica onde as pontas dela batem nas humanas, e a palma pode afastar-se do alvo.
+No rig antigo esse ponto estava na origem do `right_base_link`, ou seja, no fundo da flange de montagem
+(`palm_site_offset: [0, 0, 0]`).
 A palma só começa 30,5 mm acima (junta fixa `right_plam_1_joint` do URDF).
 
-Na etapa 3.4 (20 clips HOT3D, DGX Spark), a palma da F1 ficou a 47/45 mm do pulso humano (direita/esquerda), e só 53 %
-dos frames de agarrar ficaram válidos. A XHand, com o ponto calibrado pelo upstream, ficou a 8/11 mm e com 100 %. O erro
-da F1 é quase constante (40–60 mm em todo o clip), o que aponta para um ponto mal colocado e não para a pose da mão.
+Na etapa 3.4, o erro da palma da F1 oscilava frequentemente entre 40 e 60 mm, perto do limite de 50 mm.
+A persistência do erro mesmo sem contacto levou-nos a medir a posição do ponto no referencial da mão.
 
 O upstream define o ponto assim (`HandSpec.palm_site_offset`,
 [`core/hands/spec.py`](../dexengine/core/hands/spec.py)): pertence ao sítio da mão do robô que faz o papel da
@@ -53,7 +49,7 @@ O ponto novo sai do resultado da IK da fase 1, não de comparar ossos ou propor�
 3. Calcula a seta do ponto atual até ao pulso humano, no referencial da base da F1:
    v = Rᵀ (w − ponto atual).
 
-Como o ponto atual está em (0, 0, 0), a ponta da seta é o sítio da F1 onde o pulso humano cai nesse frame.
+Na P.1, com o ponto em (0, 0, 0), a ponta da seta é o sítio da F1 onde o pulso humano cai nesse frame.
 
 O referencial da mão é o que torna a medição possível. No referencial do mundo, a mesma seta roda com a mão e não
 parece constante. No referencial da mão, um ponto mal colocado dá sempre a mesma seta.
@@ -113,7 +109,7 @@ certo, a nuvem dela tem de ficar centrada perto de 0.
 
 O resíduo de ~4 mm está dentro da resolução do método com 4 clips (cerca de ±5 mm). O método está validado.
 
-## Resultados da F1 (4 clips HOT3D, PC)
+## P.1 — Estimativa em quatro clips HOT3D no PC
 
 | | Para os dedos (z) | Para o polegar (y) | Para a palma (x) | Dispersão (mediana / p90) |
 | --- | --- | --- | --- | --- |
@@ -133,7 +129,7 @@ O resíduo de ~4 mm está dentro da resolução do método com 4 clips (cerca de
 é o pior erro da palma das duas mãos nessa linha, porque uma linha só é válida se as duas palmas estiverem a menos de
 5 cm. As duas cores são os mesmos frames, com o robô na mesma pose:
 
-- **Agora:** a distância do ponto atual (0, 0, 0) ao pulso humano. É o erro da 3.4: 54,7 % de linhas válidas (52,8 % nos
+- **Agora:** a distância do ponto antigo (0, 0, 0) ao pulso humano. É o erro da 3.4: 54,7 % de linhas válidas (52,8 % nos
   frames de agarrar).
 - **Previsto:** a distância do ponto novo ao pulso humano. Dá 100 % de linhas válidas, também nos frames de agarrar.
 
@@ -143,19 +139,43 @@ sobra (em geral 10–20 mm) é a parte que muda com a pose.
 
 As duas "montanhas" do vermelho são clips diferentes: dois andam pelos 54–59 mm, e os outros dois pelos 42–47 mm.
 
-## Limites e próximos passos
+## P.2 e P.3 — Espelho e rig
 
-- **A previsão é otimista.** As setas vêm da IK antiga, que puxava (fracamente) o ponto errado. Com o ponto novo, a IK
-  passa a puxar a mão cerca de 4 cm, e os dedos reajustam-se. O resultado real pode ser um pouco pior que o previsto.
-  Se depois da P.4 sobrar uma parte fixa, faz-se uma segunda volta da medição.
-- **4 clips de uma só sequência** (`P0001_10a27bf7`). A medição nos 20 clips da Spark dá o valor a usar.
-- **P.2:** o teste de espelho do rig ([`sites.py:70-106`](../dexengine/robots/rig/sites.py#L70-L106)) compara a palma e
-  as 5 pontas, e a ponta do polegar faz falhar a F1 (N5). Tem de passar a comparar o que está preso ao referencial da
-  mão. Na F1, o `palm_fk_body` é a raiz do URDF, por isso testar só esse corpo não prova nada.
-- **P.3:** o valor em `inspire_f1.yaml`; o hash novo do rig em
-  [`core/layout/registry.py`](../dexengine/core/layout/registry.py) (x86 aqui, aarch64 na `f1-spark-run`).
-- **P.4:** voltar a correr a fase 1 nos 20 clips e comparar o erro da palma, os frames válidos e as pontas.
-- **P.5:** registo visual e documentação.
+O [teste de espelho](../dexengine/robots/rig/sites.py#L70) verifica a palma e os pontos de ligação dos dedos.
+O desvio máximo de 0,36 mm fica dentro da tolerância de 1 mm. Assim, a diferença de 4,12 mm na ponta do polegar
+esquerdo não impede o uso de um valor comum. Com o ponto novo, o hash do rig passou a `4905f524…` no PC
+e `5b061b3d…` na Spark (N11).
+
+## P.4 Comparação nos 20 clips
+
+Nos quatro clips usados para estimar o ponto, a nova corrida confirmou a previsão de 54,7 % para 100 % de frames
+válidos (com contacto, de 52,8 % para 100 %). O quadro abaixo inclui esses quatro e os outros 16 da sequência
+`P0001_10a27bf7`. Cada frame tem o mesmo peso.
+
+| Medida | F1 antes | F1 depois | XHand Pro |
+| --- | ---: | ---: | ---: |
+| Frames válidos em 5 955 | 3 234 (54,3 %) | 5 955 (100 %) | 5 955 (100 %) |
+| Válidos com contacto em 5 418 | 2 852 (52,6 %) | 5 418 (100 %) | 5 418 (100 %) |
+| Erro médio da palma direita (mm) | 47,070 | 12,555 | 9,455 |
+| Erro médio da palma esquerda (mm) | 45,862 | 12,033 | 14,106 |
+| Erro máximo da palma (mm) | 66,920 | 49,298 | 47,703 |
+| Erro médio das dez pontas (mm) | 9,328 | 8,350 | 4,869 |
+
+Um frame passa se nenhuma palma ultrapassar 50 mm. Contacto significa que pelo menos uma ponta humana toca num
+objeto no frame de referência. Os cortes, o indicador de contacto por frame e os erros das palmas e pontas da
+XHand coincidem entre a corrida original e a nossa regeneração do HOT3D. A F1 melhorou o erro médio das pontas
+em todos os clips. O maior desvio do acoplamento foi de 0,000057° (critério 1 abaixo de 0,5°).
+
+### Decisão sobre o resíduo
+
+Com o rig antigo, a medição nos 20 clips propunha `[-0.0047, 0.0082, 0.0440]` m. Depois de voltar a resolver
+a IK, a mediana das 11 910 setas foi de (−3,04, −1,88, 5,02) mm. A norma deste vetor é **6,16 mm**.
+A distância à mediana foi de 9,86 mm no percentil 50 e 18,71 mm no percentil 90.
+
+Uma segunda correção daria `[-0.0079, 0.0084, 0.0480]` m. Mantendo as poses, a validade prevista continuaria
+nos 100 %. Mantemos o valor da P.3 para evitar ajustar mais o rig a uma única gravação. O pior frame ficou
+apenas 0,702 mm abaixo do limite. Voltamos a medir nos 64 clips do passo 9. A validade aqui mede a posição
+da palma durante o *hand retargeting*. A execução física da manipulação continua por validar.
 
 ## Onde está e como se corre
 
@@ -165,9 +185,14 @@ As duas "montanhas" do vermelho são clips diferentes: dois andam pelos 54–59 
 | Testes | [`tests/retarget/test_measure_palm_site.py`](../tests/retarget/test_measure_palm_site.py) |
 | Resultados do PC (JSON, setas por linha) e imagem | pasta da Academy, `dexengine-camada1/logs-visuais/passo3-ik/palm-site/` (`medicao_pc/`, `nuvem_palm_site_p1.png`), fora do git |
 
-No PC, com os clips copiados da Spark para `data/_spark34/` (ambiente de retargeting, a partir da raiz do repositório):
+Na P.5, os gráficos dos 20 clips e as quatro comparações em vídeo e Rerun ficaram em
+`logs-visuais/passo3-ik/palm-site/` e `p52/` dentro dessa pasta, no arquivo da Academy.
+
+No PC, para reproduzir a P.1 com os clips copiados da Spark para `data/_spark34/` (ambiente de retargeting, a partir da raiz do repositório):
 
 ```bash
+cd /home/asus/Work/DexEngine
+unset PYTHONPATH
 S=data/_spark34
 .venv/bin/python scripts/anvil/measure_palm_site.py --hand inspire_f1 \
     --keypoints-root $S/academy-ai/phases/phase-3/data/hot3d/mano/bimanual --meshdir $S/render_assets \
@@ -179,7 +204,10 @@ Na Spark, dentro do contentor `f1-dexengine` (montagem em [`scripts/anvil/README
 "Correr na DGX Spark"), o mesmo comando corre sem `--meshdir`, porque as cenas estão no sítio onde foram geradas:
 
 ```bash
-python scripts/anvil/measure_palm_site.py --hand inspire_f1 --keypoints-root /data/data/hot3d/mano/bimanual \
-    --json /data/palm_site/inspire_f1.json --rows-dir /data/palm_site/linhas_inspire_f1 \
+cd /workspace/DexEngine
+/opt/venvs/retarget/bin/python scripts/anvil/measure_palm_site.py --hand inspire_f1 --keypoints-root /data/data/hot3d/mano/bimanual \
+    --json /data/palm_site/depois_inspire_f1_proprios.json --rows-dir /data/palm_site/depois_linhas_inspire_f1_proprios \
     /data/data/_stage/reretarget_inspire_f1/processed/hot3d/inspire_f1/bimanual/*
 ```
+
+Na corrida da P.4, o relatório da Spark indica 20 clips, 5 955 linhas por lado e 100 % de frames válidos.
