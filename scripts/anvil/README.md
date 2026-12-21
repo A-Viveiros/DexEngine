@@ -15,8 +15,8 @@ O plano completo está em [`plans/inspire-f1-dof.md`](../../plans/inspire-f1-dof
 | 2 | Rig da F1: atuadores só nos 6 motores, as 6 acopladas presas ao motor, testes, hash registado | Feito |
 | 4 | RB-Y1 + F1 inteiro, lado a lado com RB-Y1 + XHand (feito antes do 3: não precisa de dados) | Feito |
 | 3 | IK: a razão das acopladas reposta depois do corte pelos limites; fase 1 em clips | Feito (3.4 na Spark, HOT3D); em curso: o `palm_site_offset` (P.1–P.5) |
-| 5 | Camada base com a F1 (5.0 estudo feito; 5.1 limites e cascos dos dedos, N13; 5.2 reparação f0) | 5.0 feito |
-| 6 | Fase 2: colocação, IK do braço, ajustes depois da IK, *retiming*, portão; corrida na Spark | 6.0 (documentação) feito |
+| 5 | Camada base com a F1 (5.0 estudo feito; 5.1 limites e cascos dos dedos, N13; 5.2 *initial-pose repair*, f0) | 5.0 feito |
+| 6 | Fase 2: *scene placement*, *screening*, *coarse path*, *arm IK*, *adjustments after the arm IK*, *retiming*, `gate`; corrida na Spark | 6.0 (documentação) feito |
 | 7–9 | RL, USD, comparação com a XHand (só depois da fase 2 validada) | Por fazer |
 
 O DexEngine já constrói o rig da F1 e o URDF combinado RB-Y1 + F1, e a fase 1 (IK) já corre com a F1 sem quebrar o
