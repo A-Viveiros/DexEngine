@@ -14,7 +14,7 @@ O plano completo está em [`plans/inspire-f1-dof.md`](../../plans/inspire-f1-dof
 | 1.3–1.5 | A F1 registada no DexEngine (ficha da mão, mount, prior) | Feito |
 | 2 | Rig da F1: atuadores só nos 6 motores, as 6 acopladas presas ao motor, testes, hash registado | Feito |
 | 4 | RB-Y1 + F1 inteiro, lado a lado com RB-Y1 + XHand (feito antes do 3: não precisa de dados) | Feito |
-| 3 | IK: a razão das acopladas reposta depois do corte pelos limites; fase 1 em clips | Fase 1 validada nos 20 clips HOT3D com o ponto novo. P.5.1–P.5.3 feitas, falta o registo no ClickUp |
+| 3 | IK: a razão das acopladas reposta depois do corte pelos limites; fase 1 em clips | Fase 1 validada nos 20 clips HOT3D com o ponto novo. P.5 concluída a 21 dez. 2026 |
 | 5 | Camada base com a F1 (5.0 estudo feito; 5.1 limites e cascos dos dedos, N13; 5.2 *initial-pose repair*, f0) | 5.0 feito |
 | 6 | Fase 2: *scene placement*, *screening*, *coarse path*, *arm IK*, *adjustments after the arm IK*, *retiming*, `gate`; corrida na Spark | 6.0 (documentação) feito |
 | 7–9 | RL, USD, comparação com a XHand (só depois da fase 2 validada) | Por fazer |
