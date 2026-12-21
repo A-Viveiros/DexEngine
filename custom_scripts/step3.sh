@@ -58,6 +58,9 @@ fi
 # (~13 h at MI 1600), so needs a larger factor.
 export DEXENGINE_TRAIN_TIMEOUT_X="${DEXENGINE_TRAIN_TIMEOUT_X:-5}"
 
+# shellcheck source=custom_scripts/stage3_prep.sh
+source custom_scripts/stage3_prep.sh
+
 echo -e "\n===== manifest"
 if [[ -f "$MANIFEST" ]]; then
     python -m dexengine.rl.manifest --verify "$MANIFEST"
@@ -76,6 +79,10 @@ python3 dexengine/rl/campaign.py "${CAMPAIGN_ARGS[@]}" --stage-hand "$DEXENGINE_
 echo -e "\n===== campaign launch"
 log="$ROOT/overfit/logs/campaign_${CAMPAIGN}.log"
 mkdir -p "$(dirname "$log")"
-setsid nohup python3 dexengine/rl/campaign.py "${CAMPAIGN_ARGS[@]}" --launch > "$log" 2>&1 < /dev/null &
+# The campaign freezes its settings and code fingerprint at its first start (rl_loops/<campaign>/params.json). A
+# restart after a code change is refused unless it names why: CHANGE_PARAMS="<why>" (ledger params_history.tsv).
+LAUNCH_ARGS=(--launch)
+[[ -z "${CHANGE_PARAMS:-}" ]] || LAUNCH_ARGS+=(--change-params "$CHANGE_PARAMS")
+setsid nohup python3 dexengine/rl/campaign.py "${CAMPAIGN_ARGS[@]}" "${LAUNCH_ARGS[@]}" > "$log" 2>&1 < /dev/null &
 echo "campaign $CAMPAIGN started (pid $!) · log $log"
 echo "when finished: bash custom_scripts/step4.sh"

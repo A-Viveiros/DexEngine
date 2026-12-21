@@ -368,7 +368,10 @@ if [ -n "${RLJUDGE_OUT_DIR+x}" ]; then
   [ -n "$RLJUDGE_OUT_DIR" ] || die "RLJUDGE_OUT_DIR is empty — give a folder or unset it"
   OUT=$RLJUDGE_OUT_DIR
   [ -d "$OUT" ] || die "RLJUDGE_OUT_DIR $OUT does not exist (the runner's launch record creates the cell)"
-  cell=$(python3 -m dexengine.core.paths --what rl-cell-of --path "$OUT" --tree "$PWD") \
+  # Cells live in the run tree (paths.run_root: the code tree, or the data root when that is apart from the code).
+  RUN_TREE=$(python3 -c 'from dexengine.core import paths as P; print(P.run_root())') \
+    || die "cannot read the run tree (dexengine.core.paths.run_root)"
+  cell=$(python3 -m dexengine.core.paths --what rl-cell-of --path "$OUT" --tree "$RUN_TREE") \
     || die "RLJUDGE_OUT_DIR $OUT is not an RL cell (dexengine.core.paths --what rl-cell-of)"
   [ "${cell%%$'\t'*}" = "${DEXENGINE_HAND:-}" ] \
     || die "RLJUDGE_OUT_DIR belongs to hand ${cell%%$'\t'*}, not DEXENGINE_HAND '${DEXENGINE_HAND:-}'"

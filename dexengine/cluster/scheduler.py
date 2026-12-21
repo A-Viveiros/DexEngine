@@ -71,6 +71,7 @@ class Ctx:
     code: Callable[[], str]  # the code tree fingerprint now
     train: Callable[[], str]  # the training-path fingerprint now
     per_run_gb: float
+    tree: Path | None = None  # the code tree the train and judge commands run in (None = root, one tree for both)
     code0: str = ""  # the fingerprint the loop started on (run_loop / first tick)
     train0: str = ""  # the training-path fingerprint the loop started on
     ident: dict = field(default_factory=lambda: {"cmd_fp": "", "inherit_env": []})  # other parts of loop_files.IDENT
@@ -191,7 +192,7 @@ def start_sidecar(ctx: Ctx, b: dict, sdir: Path) -> bool:
         _event(ctx, "sidecar_none", b, "no judge command or launch id — not starting the sidecar")
         return False
     try:
-        pid = CH.spawn(sdir, "judge", cmds["judge"].replace(CH.LAUNCH_ID_SLOT, lid), ctx.root)
+        pid = CH.spawn(sdir, "judge", cmds["judge"].replace(CH.LAUNCH_ID_SLOT, lid), ctx.tree or ctx.root)
     except OSError as e:
         _event(ctx, "sidecar_fail", b, f"fork failed {e}")
         return False
@@ -300,7 +301,7 @@ def _launch_one(ctx: Ctx, b: dict, sdir: Path, gpus: list[str]) -> tuple[bool, s
             sdir,
             CH.TRAIN_RESERVE_GB,
             CH.TRAIN_RAMP_S,
-            cwd=ctx.root,
+            cwd=ctx.tree or ctx.root,
             maxc=ctx.resources.get("train_par", 0),
         )
     except (ValueError, OSError, subprocess.SubprocessError):

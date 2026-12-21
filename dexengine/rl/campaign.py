@@ -60,6 +60,7 @@ from dexengine.rl.campaign_model import (
     train_hours,
 )
 from dexengine.rl.cell_state import JUDGE_FINALS, bkey, read_states
+from dexengine.rl.judge.rejudge import seq_root
 from dexengine.rl.run_queue import (
     BLOCKERS,
     allow_tokens,
@@ -145,6 +146,9 @@ def commands(
     sidecar_env values."""
     run = run_name(campaign, b["hand"], b["id"])
     env = " ".join(env_of(b, man) + [f"DEXENGINE_SEQ_LIST={mdir / b['list']}"])
+    data = P.main_root()
+    if data.resolve() != P.WT.resolve():  # the commands run in the code tree: $PWD is not the data root here
+        env = seq_root(env, str(data))
     to = int(TRAIN_TIMEOUT_X * train_h * 3600)
     train = (
         f"env {env} DO_VIDEO=0 GPU={CH.GPU_SLOT} timeout -k 120 {to} python3 {TRAIN_ENTRY} {run}; "
@@ -319,6 +323,7 @@ def launch_loop(
         overflow_h=a.judge_overflow_wait_h,
         prune=a.prune_ckpt == "on",
         root=P.run_root(),
+        tree=P.WT,
         bundles=bundles,
         mans=mans,
         cdirs=cdirs,

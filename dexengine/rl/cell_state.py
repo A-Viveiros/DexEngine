@@ -447,14 +447,16 @@ def launch(
     on the same headroom) → fork → claim re-bound to the child → <kind>.pid. The child's stdout/err go to
     <sdir>/<kind>.out and stdin is /dev/null: the caller never waits on it. GPU_SLOT / LAUNCH_ID_SLOT in `cmd` are
     filled (the gate's GPU · the cell's launch record id; a slot without a record id raises). The cell must lie inside
-    the tree the child runs in (cwd, its work areas): a cell and a work area in two trees would make finalize move
-    across trees. gate_kind = the gate's claim kind when not `kind` (a render claims as a training). Returns (pid, gpu)
-    or (None, the gate's reason); a fork failure releases the claim and raises OSError. maxc = the gate's cap on live
-    claims of that kind (0 = none)."""
+    the run tree of the child (paths.run_root_of its data root and its code tree cwd — where its work areas go): a
+    cell and a work area in two trees would make finalize move across trees. gate_kind = the gate's claim kind when
+    not `kind` (a render claims as a training). Returns (pid, gpu) or (None, the gate's reason); a fork failure
+    releases the claim and raises OSError. maxc = the gate's cap on live claims of that kind (0 = none)."""
     tree = Path(cwd or P.WT).resolve()
-    if not Path(os.path.abspath(sdir)).resolve().is_relative_to(tree):
+    runs = P.run_root_of(P.data_root_of(tree), tree).resolve()
+    if not Path(os.path.abspath(sdir)).resolve().is_relative_to(runs):
         raise ValueError(
-            f"{run}: cell {sdir} is outside the launch tree {tree} — a cell and its work areas share one tree"
+            f"{run}: cell {sdir} is outside the launch's run tree {runs} (code tree {tree}) — a cell and its work "
+            "areas share one tree"
         )
     if LAUNCH_ID_SLOT in cmd:
         lid = launch_id_of(sdir)

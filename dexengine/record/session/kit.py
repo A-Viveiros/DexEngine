@@ -59,6 +59,7 @@ import contextlib
 import hashlib
 import os
 from pathlib import Path
+from typing import Final
 
 from dexengine.core import capacity
 
@@ -90,6 +91,9 @@ BLAS_API = (
 #: Kit app settings the sessions force (extension registry and file watcher off).
 KIT_SETTINGS = (("registryEnabled", "false"), ("fsWatcherEnabled", "false"))
 OV_EXTS = Path(".local/share/ov/data/exts")  # under $HOME: the Kit registry extensions (v2)
+#: env naming the pre-filled extension folder instead of $HOME/OV_EXTS/v2 (an isaacsim[extscache] install ships the
+#: extensions inside the package, and the registry never fills the home folder)
+EXT_DIR_ENV: Final[str] = "DEXENGINE_KIT_EXT_DIR"
 
 
 def settings() -> tuple[tuple[str, str], ...]:
@@ -97,6 +101,13 @@ def settings() -> tuple[tuple[str, str], ...]:
 
 
 def ext_folder() -> Path:
+    """The pre-filled extension folder: env DEXENGINE_KIT_EXT_DIR when set, else $HOME/OV_EXTS/v2.
+
+    Returns:
+        The folder whose extensions a Kit with the registry off must find.
+    """
+    if override := os.environ.get(EXT_DIR_ENV):
+        return Path(override)
     return Path(os.environ["HOME"]) / OV_EXTS / "v2"
 
 

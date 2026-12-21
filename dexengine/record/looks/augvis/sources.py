@@ -305,13 +305,14 @@ HDRI_RES = "2k"
 #: (augvis.assets --new-generation) changes this line and that folder in one commit.
 #: manifest_sha256 = the list's manifest.json: the canonical root's manifest (manifest_from) with its stored old values
 #: translated to English; the asset files
-#: and SHA256SUMS are the canonical root's bytes.
+#: and SHA256SUMS are the canonical root's bytes, except 4 Poly Haven models republished upstream (digital_wrist_watch,
+#: retro_multimeter, stationery_supplies, vintage_stapler usdc): their rows are the republished files (+5,303 B).
 ASSET_GEN = {
     "name": "augvis_v2",
-    "sums_sha256": "6fb4f721144f57eb7ab33a1ec663744aba208174a9343228390b26c827538fee",
+    "sums_sha256": "f5050d3c6fd59d0247b68d065261bb73e8d3f5ba613d6fde683f2f1b9508ddb5",
     "files": 840,
-    "bytes": 864779498,
-    "manifest_sha256": "644e6d019f06d02902d62d79b5e9e393230b22daf6e294bf96113c54bdbad0b1",
+    "bytes": 864784801,
+    "manifest_sha256": "c8c8061020eed6c48219f6363a4e54e962831066b4c0f30d7d17593a7ed5b6f2",
     "manifest_from": "7247c5e75a6d96ab7f14a10fecd155283d9a1b39b17f9216d1d33dfa19d0a623",
 }
 
