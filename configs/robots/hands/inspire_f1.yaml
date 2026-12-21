@@ -66,9 +66,11 @@ urdf_subtree_root: '{side}_base_link'
 mount_face_to_root: 0.0
 urdf_palm_frame_right: right_base_link
 palm_frame_offset_pos: [0.0, 0.0, 0.0]
-# 0 until the rig exists (step 2): the palm site registration measures it, and the left/right mirror check of the rig
-# builder (1 mm tolerance) must pass with it.
-palm_site_offset: [0.0, 0.0, 0.0]
+# Anvil: measured by the palm site registration, scripts/anvil/measure_palm_site.py (plans/palm-site-offset.md), on
+# 4 HOT3D clips of the stage-1 output made with offset 0: the human wrist falls 43 mm toward the fingers (12 mm past
+# the flange end), 10 mm toward the thumb and 5 mm toward the back of the hand; right and mirrored left agree within
+# 1.5 mm. The left side gets it with Y flipped (the mirror check compares the palm frame; the left thumb differs).
+palm_site_offset: [-0.0049, 0.0103, 0.0430]
 palm_site_mano_frame: []
 # Every joint range contains 0 (0 = open).
 joint_pos_defaults: {}
