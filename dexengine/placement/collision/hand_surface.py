@@ -6,7 +6,7 @@ Bodies (one rule for every hand): the URDF links under the last arm link split i
   fingers = per moving joint, its child link and the links that child reaches through fixed joints
 A body's shape = the convex hull (64 vertices, robots.wrist_hull.reduce_hull) of its links' visual meshes in the body's
 root frame (a group without a visual mesh still carries the chain, it has no shape). A moving joint that is not one of
-the hand spec's finger joints of that side dies — a mimic or an unknown joint cannot be placed from the tree.
+the hand spec's finger joints of that side dies — a joint without a column cannot be placed from the tree.
 Pose: finger values → FK along the URDF (joint origin · axis · revolute/continuous/prismatic), relative to the last arm
 link; torso.torso_guard composes it with the arm FK on the guard's time axis (frames and retiming chords).
 Finger values (guard_finger_q): an active hand = the tree's qpos hand block (qpos_layout — the finger block is the last
@@ -53,8 +53,11 @@ def _spec(hand: str):
 
 def finger_names(hand: str, side: str) -> tuple[str, ...]:
     """The finger joint names of one side in the spec's (= the tree block's) order."""
+    from dexengine.core.hands.helpers import finger_joint_order
+
     spec = _spec(hand)
-    return tuple(spec.finger_joint_names_right) if side == "right" else spec.left()
+    right = finger_joint_order(spec)
+    return right if side == "right" else spec.left(right)
 
 
 def finger_vmax(hand: str) -> np.ndarray:
@@ -107,7 +110,8 @@ def hand_tree(urdf: str, last: str, names: tuple[str, ...]) -> dict:
             c, typ, name = j.find("child").get("link"), j.get("type"), j.get("name")
             if typ == "fixed":
                 where[c] = (g, T @ _origin(j))
-            elif typ in MOVING and j.find("mimic") is None and name in col:
+            # Anvil: a declared mimic has its own angle in the finger block.
+            elif typ in MOVING and name in col:
                 ax = j.find("axis")
                 axis = np.array([float(v) for v in (ax.get("xyz") if ax is not None else "1 0 0").split()])
                 groups.append({"root": c})

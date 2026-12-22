@@ -370,11 +370,13 @@ def scene_finger_ranges(hand: str, m, emb: str) -> dict:
     import mujoco as mj  # noqa: PLC0415
 
     from dexengine.core import hands as HS  # noqa: PLC0415
+    from dexengine.core.hands.helpers import finger_joint_order  # noqa: PLC0415
 
     spec = HS.HAND_REGISTRY[hand]
     have = {mj.mj_id2name(m, mj.mjtObj.mjOBJ_JOINT, j): j for j in range(m.njnt)}
     vendor = {}
-    for side_names in (tuple(spec.finger_joint_names_right), tuple(spec.left())):
+    right = finger_joint_order(spec)  # Anvil: every finger column needs a range, including coupled joints.
+    for side_names in (right, spec.left(right)):
         got = [n for n in side_names if n in have]
         if got and len(got) != len(side_names):
             raise ValueError(

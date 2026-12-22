@@ -23,6 +23,12 @@ def mirror_right_to_left(name: str) -> str:
     return name.replace("right_", "left_", 1)
 
 
+def finger_joint_order(spec: HandSpec) -> tuple[str, ...]:
+    """Return right-hand finger names in qpos order, including coupled joints."""
+    # Anvil: only fully actuated hands can omit the order (validated by HandSpec).
+    return spec.finger_joint_order_right or spec.finger_joint_names_right
+
+
 def finger_velocity_applied(spec: HandSpec) -> dict[str, float] | float:
     """The joint-speed limit the sim applies: ``finger_velocity`` × ``finger_velocity_peak_scale``, same shape.
     **The one reader** of that scale — the finger actuator, the fingertip-force oracle and the data pipeline (retiming
