@@ -622,6 +622,7 @@ class Side:
                 fq_try[g_frames] = fq_c[good]
                 if len(ramp_f):
                     fq_r = np.clip(fq_a[ramp_f] + dq_c[src[ramp_f]] * w[ramp_f, None], self.H.lo, self.H.hi)
+                    self.hkin.couple(fq_r)  # Anvil: the clip can cut a motor alone
                     pts_r = self.hkin.tips_scene(self.T6[ramp_f], fq_r)
                     res_r = np.where(
                         self.cm[ramp_f], np.linalg.norm(self.tips_s[ramp_f] - pts_r, axis=2), 0.0

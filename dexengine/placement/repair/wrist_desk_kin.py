@@ -172,6 +172,8 @@ def _load_hand_hull_data(urdf: str, arm: str, hand: str, side: str) -> dict:
     key = (str(urdf), arm, hand, side)
     if key in _KIN_CACHE:
         return _KIN_CACHE[key]
+    from dexengine.core.hands import HAND_REGISTRY  # noqa: PLC0415
+    from dexengine.core.hands.helpers import coupled_finger_columns  # noqa: PLC0415
     from dexengine.placement.collision import arm_surface as AS  # noqa: PLC0415
     from dexengine.placement.collision import hand_surface as HSF  # noqa: PLC0415
     from dexengine.placement.collision import sim_collider as SC  # noqa: PLC0415
@@ -200,6 +202,7 @@ def _load_hand_hull_data(urdf: str, arm: str, hand: str, side: str) -> dict:
         "anc_cols": anc_cols,
         "rest": HSF.rest_finger_q(hand),
         "bud": HSF.finger_budget(hand),
+        "cpl": coupled_finger_columns(HAND_REGISTRY[hand]),  # Anvil
     }
     _KIN_CACHE[key] = res
     return res
@@ -224,6 +227,7 @@ class HandHullKin:
         self.anc_cols = hd["anc_cols"]
         self.rest = np.clip(hd["rest"], hand_obj.lo, hand_obj.hi)
         self.bud = hd["bud"]
+        self.cpl = hd["cpl"]
         self.lo, self.hi = hand_obj.lo, hand_obj.hi
         self.n_tips = len(hand_obj.sids)
         self.n_fq = len(hand_obj.fq)
@@ -252,6 +256,23 @@ class HandHullKin:
             self.tip_gid[fi] = g_dist
             Rw, tw = Tw0[g_dist, :3, :3], Tw0[g_dist, :3, 3]
             self.tip_local[fi] = Rw.T @ (tips_s0[fi] - tw)
+
+    def couple(self, fq: np.ndarray) -> np.ndarray:
+        """Anvil: in place on (..., n_fq), every coupled joint = ratio × its motor; no-op on a fully actuated hand.
+        Call it after a per-joint clip: a motor cut at its limit leaves the coupled joint off the ratio."""
+        for f, m, ratio in self.cpl:
+            fq[..., f] = ratio * fq[..., m]
+        return fq
+
+    def _on_motors(self, fi: int, J: np.ndarray) -> np.ndarray:
+        """Anvil: in place, a Jacobian of finger ``fi`` (..., its joints) in its motors: a motor's column takes the
+        coupled joints it drives, whose own columns become 0 (``couple`` sets them); no-op on a fully actuated hand."""
+        at = {int(c): k for k, c in enumerate(self.f_cols[fi])}
+        for f, m, ratio in self.cpl:
+            if f in at:
+                J[..., at[m]] += ratio * J[..., at[f]]
+                J[..., at[f]] = 0.0
+        return J
 
     def frames(self, fq: np.ndarray) -> np.ndarray:
         from dexengine.placement.collision import hand_surface as HSF  # noqa: PLC0415
@@ -327,6 +348,7 @@ class HandHullKin:
                 Tg = Tw_s[act_j, jj["g"]]
                 ax_w = Tg[:, :3, :3] @ jj["axis"]
                 grad[act_j, cj] = ax_w[:, 2] if jj["prism"] else np.cross(ax_w, p_low[act_j] - Tg[:, :3, 3])[:, 2]
+            self._on_motors(fi, grad)
             gnorm = np.linalg.norm(grad, axis=1, keepdims=True)
             step = np.where(
                 (gnorm > 1e-6) & need_m[:, None],
@@ -336,6 +358,7 @@ class HandHullKin:
                 0.0,
             )
             q_sl[:, cols] = np.clip(q_sl[:, cols] + step, self.lo[cols], self.hi[cols])
+            self.couple(q_sl)
         return q_sl
 
     def _comply_one_finger(self, fi: int, T6, fq, cm, valid_t, V0, alphas, ztop, thr_m, target_clear_m, ramp_w):
@@ -392,6 +415,7 @@ class HandHullKin:
         dq_sm[valid_src] = dq[src[valid_src]] * w[valid_src, None]
         q_cand = fq.copy()
         q_cand[:, cols] = np.clip(fq[:, cols] + dq_sm, self.lo[cols], self.hi[cols])
+        q_cand[valid_src] = self.couple(q_cand[valid_src])
         Tw_sm = T6[:, None] @ self.frames(q_cand)[:, self.shape_gids[spos]]
         Vz_sm = (
             np.einsum("psj,svj->psv", Tw_sm[:, :, 2, :3], self.V_all[spos]) + Tw_sm[:, :, 2, 3][..., None]
@@ -446,7 +470,7 @@ class HandHullKin:
             active_fingers.append(
                 (fi, act, act2, cols, self.f_shape_pos[fi], self.f_j_moves_s[fi], self.tip_gid[fi])
             )
-        return fq_2, active_fingers
+        return self.couple(fq_2), active_fingers
 
     def _hull_barrier_row(self, fi: int, spos, moves, Tw_f1, z_goal: float, Pa: int, kc: int):
         J_row = np.zeros((Pa, kc))
@@ -494,6 +518,8 @@ class HandHullKin:
             ax_w = Tg[:, :3, :3] @ jj["axis"]
             J3[:, :, cj] = ax_w if jj["prism"] else np.cross(ax_w, p_tip - Tg[:, :3, 3])
 
+        self._on_motors(fi, J3)
+
         J0 = J3[:Pa]
         JJt0 = np.einsum("pij,pkj->pik", J0, J0) + lam * eye3
         dq0 = np.clip(np.einsum("pji,pj->pi", J0, np.linalg.solve(JJt0, diff[:Pa, :, None])[..., 0]), -0.45, 0.45)
@@ -504,6 +530,7 @@ class HandHullKin:
         J1 = np.zeros((Pa, 4, kc))
         J1[:, :3, :] = J3[Pa:]
         J1[:, 3, :], e_z1 = self._hull_barrier_row(fi, spos, moves, Tw_f[Pa:], z_goal, Pa, kc)
+        self._on_motors(fi, J1[:, 3, :])
         rhs1 = np.concatenate([e_tip1, e_z1[:, None]], axis=1)
         JJt1 = np.einsum("pij,pkj->pik", J1, J1) + (4.0 * lam) * eye4
         dq1 = np.clip(np.einsum("pji,pj->pi", J1, np.linalg.solve(JJt1, rhs1[..., None])[..., 0]), -0.35, 0.35)
@@ -512,6 +539,7 @@ class HandHullKin:
         fq_2[act2[:, None], cols[None, :]] = np.clip(
             fq_2[act2[:, None], cols[None, :]] + dq, self.lo[cols], self.hi[cols]
         )
+        self.couple(fq_2)
 
     def _select_dual_seed(self, Tw, tips_target_s, entry, ztop, tip_tol_m, hull_tol_m, fq, fq_2):
         fi, act, act2, cols, spos, _moves, gd = entry

@@ -29,6 +29,14 @@ def finger_joint_order(spec: HandSpec) -> tuple[str, ...]:
     return spec.finger_joint_order_right or spec.finger_joint_names_right
 
 
+def coupled_finger_columns(spec: HandSpec) -> tuple[tuple[int, int, float], ...]:
+    """Anvil: (coupled column, motor column, ratio) per coupled joint, columns of the finger block (finger_joint_order;
+    the same for both sides): coupled = ratio × motor. Empty for a fully actuated hand."""
+    order, motors = finger_joint_order(spec), spec.finger_joint_names_right
+    rows = zip(spec.coupled_joint_names_right, spec.coupling_source_idx, spec.coupling_ratios, strict=True)
+    return tuple((order.index(n), order.index(motors[i]), float(r)) for n, i, r in rows)
+
+
 def finger_velocity_applied(spec: HandSpec) -> dict[str, float] | float:
     """The joint-speed limit the sim applies: ``finger_velocity`` × ``finger_velocity_peak_scale``, same shape.
     **The one reader** of that scale — the finger actuator, the fingertip-force oracle and the data pipeline (retiming
