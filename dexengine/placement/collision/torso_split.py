@@ -48,8 +48,9 @@ _SPLIT_PIX_M, _SPLIT_DENSITY = 0.002, 2.5e6  # carve pixel (m) · surface sample
 _PARTS: dict = {}  # input digest → {link: [(verts root, stats)]}
 #: The arm reach statement (its one owner): arm → (reach radius m, the registered hand that sets it) = the largest
 #: ``_chain_reach`` over every registered hand of the arm (rby1: dg5f_s 0.8957 · sharpa_wave 0.9148 · wuji2 0.8733 ·
-#: xhand_pro 0.9155 m). The torso decomposition reads it; ``reach_oracle`` checks it wherever hand meshes are present.
-ARM_REACH = {"rby1": (0.9154693820216969, "xhand_pro")}
+#: xhand_pro 0.9155 · inspire_f1 0.9355 m). The torso decomposition reads it; ``reach_oracle`` checks it wherever hand
+#: meshes are present. Anvil: the F1 sets the shared RB-Y1 bound.
+ARM_REACH = {"rby1": (0.9355304082429858, "inspire_f1")}
 REACH_ORACLE_TOL_M = 1e-9  # the oracle's agreement (m): the measurement is deterministic; this absorbs float rounding
 _REACH: dict = {}  # arm → (reach radius m, the registered hand that sets it), as stated and checked
 _SERVER_KEEP = ("_PARTS", "_REACH")  # clip-independent caches: whole input · arm (bake.server)
