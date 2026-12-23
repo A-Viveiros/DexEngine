@@ -395,6 +395,9 @@ def finish(job: dict, rc: int, out: str, a, stage_src: Path, wrist_dirs: dict) -
         j = json.loads((d / "F0_REPAIR.json").read_text())
         P = int(j.get("n_blend_effective", 0) or 0)
         status = "REPAIRED" if P else "CLEAN"
+        if PH.PAD_TOO_BIG in out:
+            # Anvil: the existing marker describes the input hold, not a successful rewrite.
+            status, mode = "REFUSED_BIG", "f0 refused (over-large repair) — original kept · " + log[-200:]
     elif PH.SKIP_BUDGET in out:
         # A side abandoned on budget is not a shallow penetration: checking `"SKIP" in out` first would classify this
         # clip as SHALLOW (= success set), although such a side can be far deeper than the shallow threshold. The

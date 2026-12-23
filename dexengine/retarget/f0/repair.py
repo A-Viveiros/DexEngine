@@ -40,8 +40,7 @@ FRAMES / DATA CONTRACT (all verified against this repo):
   - Hand geometry: per-link convex hulls from the collision meshes of the combo's
     merged URDF (HandCfg.urdf — the same URDF the arm IK uses); FK via pinocchio, link
     placement expressed relative to the hand's palm frame so arm joints are irrelevant.
-    (Widths and joint order come from HandSpec; a hand with coupled finger joints is
-    refused by HandCfg.)
+    Anvil: HandCfg expands the independent motors into HandSpec joint order.
 
 OUTPUT (only when a repair was needed; --check_only never writes):
   <tree root>/<seq><suffix>/                     (--tree_root, else HandCfg.data_root; default suffix _f0)
@@ -50,7 +49,7 @@ OUTPUT (only when a repair was needed; --check_only never writes):
                                  P.. are the original trajectory unchanged; the other
                                  hand and the objects hold still at frame 0 in the pad.
                                  P rises from n_blend until the pad respects the finger
-                                 cap HC.f_cap_rad_s and the wrist 1 cm/frame cap (at
+                                 caps (per motor if coupled) and 1 cm/frame for the wrist (at
                                  most 60 frames).  qvel: zeros for new frames.
                                  qpos_rollout: frame-0 repeats (kinematic-only rule).
     0/<sidecars>                 contact_mano_*.npz time-prepended with frame-0 rows;
@@ -202,12 +201,21 @@ def _write_sequence(args, checked_sides, data_root, fails, repaired, seq, sides,
         if (obj or moved) and not args.in_place:
             raise SystemExit(f"[F0_OBJ] {seq}: the object repair writes in place only (--in_place)")
         if args.in_place:
-            if obj or moved:  # first: a desk repair of the other side, written after, prepends its pad to these rows
+
+            def write_window():
                 write_obj_window(seq, obj, data_root, wrist_root, moved)
                 what = sorted(obj) + [f"{RSEP.MARK} {n}" for n in sorted(moved or {})]
                 print(f"  -> object window written in place ({', '.join(what)}; length unchanged)")
+
             desk = {s: r for s, r in repaired.items() if s not in obj}
-            mode, err = write_in_place(seq, desk, data_root, wrist_root, args.n_blend) if desk else ("window", None)
+            # Anvil: check a coupled hand's hold before the object window changes it.
+            window = write_window if obj or moved else None
+            if window and not (desk and HC.motor_caps_rad_s):
+                window()
+                window = None
+            mode, err = ("window", None)
+            if desk:
+                mode, err = write_in_place(seq, desk, data_root, wrist_root, args.n_blend, window=window)
             if err:
                 fails.append((seq, "write", err))
                 print(PH.inplace_failed_line(err))

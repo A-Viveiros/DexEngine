@@ -70,6 +70,8 @@ def written_files(src_layer: str) -> set[str]:
     }
     if src_layer != "base":
         raise ValueError(f"unknown src_layer {src_layer!r} — {SRC_LAYERS}")
+    if _f0_mod().HC.motor_caps_rad_s:
+        w.add("F0_REPAIR.json")  # Anvil: an extended hold owns its marker, also on cache hits.
     w |= set(SCENE_XMLS)
     return w
 
@@ -306,7 +308,7 @@ def f0_input_key(
     Measured by the same function when writing (finish -> marker `input_key`) and when deciding reuse (cache_verdict).
     Contents: the staging npz files f0 reads (f0_read_stage_files), the f0 input part of task_info (ti_projection,
     sorted-key JSON), the wrist-cache bytes per manipulating side (clip_sides), the files the main object loader opens
-    (object_key), what the hand model reads (hand_key) and the pad finger speed (HC.f_cap_rad_s; when the
+    (object_key), what the hand model reads (hand_key) and the pad finger limits (HC.pad_speed_key; when the
     HandSpec changes, the shadows go stale with it) and, only for a clip the object repair acts on, its part
     (repair.obj_acted_part: policy + cooked hull digest per acting side — keyed on what the repair does, so every other
     clip keeps its key under the switch on or off).
@@ -336,7 +338,9 @@ def f0_input_key(
     _feed("task_info", b"task_info|" + json.dumps(_proj, sort_keys=True, ensure_ascii=False).encode() + b"\n")
     lay = _QL.read(str(src), nq=None)
     F = _f0_mod()
-    _feed("pad_vcap", f"pad_vcap|{F.HC.f_cap_rad_s!r}\n".encode())
+    _feed("pad_vcap", f"pad_vcap|{F.HC.pad_speed_key()!r}\n".encode())
+    if F.HC.motor_caps_rad_s and (src / "F0_REPAIR.json").is_file():
+        _feed("stage", f"stage/F0_REPAIR.json|{_file_sha(src / 'F0_REPAIR.json')}\n".encode())
     for side in clip_sides(stage_src, clip):
         w = wrist_dirs[side] / f"{clip}.npz"
         _feed(f"wrist/{side}", f"wrist/{side}|{_file_sha(w) if w.is_file() else 'MISSING'}\n".encode())

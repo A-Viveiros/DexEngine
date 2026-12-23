@@ -99,23 +99,35 @@ class HandCfg:
         spec = _hand_spec(hand)
         self.H = int(spec.hand_qpos_dim)
         self.spec_dir = spec.retarget_dirname or spec.name
-        # Pad finger speed = the sim's applied limit (core.hands.finger_velocity_vector — the value retiming stretches
-        # to and the gate measures against), slowest joint, with the retiming's safety factor (stretch.SAFETY).
+        # Anvil: coupled hands budget the independent motors, even if retiming also reports follower speeds.
         from dexengine.core import hands as _hands  # noqa: PLC0415
-        from dexengine.core.hands.helpers import coupled_finger_columns, finger_joint_order
+        from dexengine.core.hands.helpers import coupled_finger_columns, finger_joint_order, per_joint
         from dexengine.placement.retime import stretch as _VST
 
-        vel = _hands.finger_velocity_vector(spec)
-        self.f_cap_rad_s = float(min(vel)) / _VST.SAFETY
         # Anvil: HandSpec validates the full qpos order. The solve only moves the motors.
         self.order = list(finger_joint_order(spec))
         self.indep_idx = [self.order.index(name) for name in spec.finger_joint_names_right]
         self._coupled = coupled_finger_columns(spec)
+        self.motor_caps_rad_s = ()
+        if self._coupled:
+            vel = per_joint(_hands.finger_velocity_applied(spec), spec.finger_joint_names_right)
+            if not all(np.isfinite(v) and v > 0 for v in vel):
+                raise ValueError(f"[f0] {hand}: invalid motor speeds {vel}")
+            self.motor_caps_rad_s = tuple(v / _VST.SAFETY for v in vel)
+        else:
+            vel = _hands.finger_velocity_vector(spec)
+        self.f_cap_rad_s = float(min(vel)) / _VST.SAFETY
         self._palm = spec.urdf_palm_frame_right
         self.n_f = len(self.order)
         self.n_indep = len(self.indep_idx)
         self.nd = 6 + self.n_indep
         self._tips = tuple(spec.tip_body_names_right)
+
+    def pad_speed_key(self):
+        """Anvil: preserve the scalar key for fully actuated hands, include the motor mapping otherwise."""
+        if not self._coupled:
+            return self.f_cap_rad_s
+        return (self.motor_caps_rad_s, tuple(self.order), tuple(self.indep_idx), self._coupled)
 
     @functools.cached_property
     def w_dq(self) -> np.ndarray:

@@ -25,6 +25,61 @@ def _tree_sides(tree) -> list[str]:
     return list(QL.read(str(tree), nq=None).manip_sides())  # D23: no main object (inactive) = not processed
 
 
+def _hold(rows, count):
+    """Prepend count copies of the initial sample, preserving all original rows."""
+    return np.concatenate([np.repeat(rows[:1], count, axis=0), rows], axis=0)
+
+
+def _pad_steps(delta, wrist_m, dt):
+    """Anvil: the slowest move sets the shared duration. Followers have no separate motor."""
+    if HC.motor_caps_rad_s:
+        steps = np.max(np.abs(delta[HC.indep_idx]) / (np.asarray(HC.motor_caps_rad_s) * dt))
+    else:
+        steps = float(np.abs(delta).max()) / (HC.f_cap_rad_s * dt)
+    return max(int(np.ceil(steps)), int(np.ceil(wrist_m / 0.010)))
+
+
+def _motor_report(delta, wrist_m, duration):
+    """Report each motor against its own cap, in the independent joint order."""
+    speeds = np.abs(delta[HC.indep_idx]) / duration
+    return {
+        "finger_max_rad_s": round(float(speeds.max()), 3),
+        "motor_rad_s": speeds.tolist(),
+        "motor_caps_rad_s": HC.motor_caps_rad_s,
+        "wrist_m_s": round(float(wrist_m / duration), 4),
+    }
+
+
+def _check_timeline(seq, tree, wrist_root, npz, base):
+    """Anvil: only a repeated first pose may be replaced. Check before writing any cache."""
+    T = len(npz["qpos"])
+    if len(npz["qvel"]) != T:
+        raise ValueError(f"[f0] {seq}: qvel and qpos have different lengths")
+    if not 0 <= base < T:
+        raise ValueError(f"[f0] {seq}: invalid hold length {base} for {T} frames")
+
+    def check(key, rows):
+        if len(rows) != T:
+            raise ValueError(f"[f0] {seq}: {key} has {len(rows)} frames, expected {T}")
+        if base and not np.array_equal(rows[:base], np.broadcast_to(rows[base], rows[:base].shape), equal_nan=True):
+            raise ValueError(f"[f0] {seq}: {key} is not a hold through frame {base}")
+
+    for key in ("qpos", "contact", "contact_pos", "qpos_rollout"):
+        if key in npz:
+            check(key, npz[key])
+    for key in QL.read(str(tree), nq=None).artic_npz_keys() + _extra_keys(npz):
+        check(key, npz[key])
+    for side in _tree_sides(tree):
+        with np.load(wrist_root / f"wrist_poses_{side}" / f"{seq}.npz") as wr:
+            for key in ("positions", "quaternions"):
+                check(f"{side} wrist {key}", wr[key])
+
+
+def _extra_keys(arrays):
+    """Anvil: the stage-1 rigid object copies share the qpos timeline."""
+    return [k for k in arrays if k.startswith("extra_obj_") and k.endswith("_qpos")] if HC.motor_caps_rad_s else []
+
+
 def _pad_artic_sidecars(out: dict, tree, P: int, T: int) -> None:
     """The f0 pad (P frames in front) applied to the joint-value sidecars too — held at frame 0, the rule the pad rows
     apply to every object and joint column (`blend` = qpos[0] repeated). Keys = the statement (owner
@@ -61,7 +116,7 @@ def _fit_wrists(qpos, seq, sides_repaired, wrist_root, tree):
 def _blend_rows(H, P, P_base, a_grid, mode, qpos, sides_repaired):
     """The repaired frame-0 pose blended back onto the original: rewritten pad rows (rewrite) or new pad rows
     (prepend), plus each side's start pose."""
-    new_qpos = qpos.copy()
+    new_qpos = _hold(qpos, P - P_base) if mode == "rewrite" and P_base < P else qpos.copy()
     blend = None  # the prepended pad rows (prepend mode only)
     if mode == "prepend":
         blend = np.repeat(qpos[0:1], P, axis=0)
@@ -81,15 +136,15 @@ def _blend_rows(H, P, P_base, a_grid, mode, qpos, sides_repaired):
     return blend, new_qpos, starts
 
 
-def write_in_place(seq: str, sides_repaired: dict, data_root: Path, wrist_root: Path, n_blend: int):
-    """In-place repair of a gen tree — the sequence name and the timeline are preserved.
+def write_in_place(seq: str, sides_repaired: dict, data_root: Path, wrist_root: Path, n_blend: int, *, window=None):
+    """In-place repair of a gen tree — the sequence name is preserved.
 
     WHY: in a combo gen tree the `_f0` sequence already has the baseline (legacy) pad
     of length P prepended by the variant generator (a hold on its own frame-0). Making yet another
     suffixed tree here would split every name the bundle, the caches and the env use. So
       * if a pad exists (P>0):  rows 0..P-1 are **rewritten** as a blend 'repaired pose →
         original frame-0 (row P)'. The length is unchanged — timeline, object columns and the
-        other hand stay as they were.
+        other hand stay as they were. Anvil: coupled hands can extend a verified hold by the missing frames.
       * if there is no pad (P=0):  P frames are **prepended** per the v6 convention (the name is
         unchanged, the length is +P — only for the tree of the hand concerned, and recorded in
         F0_REPAIR_INPLACE).
@@ -103,8 +158,6 @@ def write_in_place(seq: str, sides_repaired: dict, data_root: Path, wrist_root: 
     H = HC.H
     freq = float(npz["frequency"]) if "frequency" in npz.files else 50.0
     dt = 1.0 / max(freq, 1.0)
-    F_CAP = HC.f_cap_rad_s * dt
-    W_CAP = 0.010
     fj = d / "F0_REPAIR.json"
     P_base = 0
     if fj.exists():  # a marker that exists but cannot be read dies (never a silent prepend)
@@ -112,7 +165,9 @@ def write_in_place(seq: str, sides_repaired: dict, data_root: Path, wrist_root: 
     mode = "rewrite" if P_base > 0 else "prepend"
 
     pad_vel = {}
-    if mode == "rewrite":
+    if HC.motor_caps_rad_s:
+        _check_timeline(seq, d, wrist_root, npz, P_base)
+    if mode == "rewrite" and not HC.motor_caps_rad_s:
         P = P_base
         for side, r in sides_repaired.items():
             dq, wpos0, wquat0, wR0, indep0, fingers0, off, _ = r["_internal"]
@@ -123,18 +178,27 @@ def write_in_place(seq: str, sides_repaired: dict, data_root: Path, wrist_root: 
                 "cap_rad_s": round(HC.f_cap_rad_s, 3),
             }
     else:
-        P = int(n_blend)
-        for r in sides_repaired.values():
-            dq, wpos0, wquat0, wR0, indep0, fingers0, off, _ = r["_internal"]
-            f_rep = HC.expand(indep0 + dq[6:])
-            d_f = float(np.abs(f_rep - fingers0).max())
-            d_w = float(np.linalg.norm(dq[:3]))
-            P = max(P, int(np.ceil(d_f / F_CAP)), int(np.ceil(d_w / W_CAP)))
-        if P > 60:
+        P = P_base or int(n_blend)
+        moves = {}
+        for side, r in sides_repaired.items():
+            dq, _, _, _, indep0, fingers0, _, _ = r["_internal"]
+            moves[side] = HC.expand(indep0 + dq[6:]) - fingers0, float(np.linalg.norm(dq[:3]))
+            P = max(P, _pad_steps(*moves[side], dt))
+        if P > PH.PAD_CAP:
             return None, PH.pad_too_big(P)
+        if HC.motor_caps_rad_s:
+            if P <= 0:
+                raise ValueError(f"[f0] {seq}: expected positive pad length, got {P}")
+            pad_vel = {side: _motor_report(*move, P * dt) for side, move in moves.items()}
     a_grid = np.arange(P, dtype=np.float64) / max(P, 1)
 
     fits = _fit_wrists(qpos, seq, sides_repaired, wrist_root, d)
+    if window is not None:
+        # Anvil: validate the unmodified hold and pad cap before the other side starts moving.
+        npz.close()
+        window()
+        npz = np.load(kin, allow_pickle=True)
+        qpos = npz["qpos"]
     # backup (1×)
     bkin = d / f"0/trajectory_kinematic{WRIST_SIDECAR_SFX}"
     if not bkin.exists():
@@ -145,7 +209,7 @@ def write_in_place(seq: str, sides_repaired: dict, data_root: Path, wrist_root: 
     _rewrite_wrist_caches(
         seq, sides_repaired, data_root, wrist_root, mode, P, P_base, a_grid, fits, starts, new_qpos, blend
     )
-    _write_trees(d, kin, npz, qpos, qvel, new_qpos, blend, mode, P)
+    _write_trees(d, kin, npz, qpos, qvel, new_qpos, blend, mode, P - P_base)
     _write_markers(d, seq, sides_repaired, mode, P, P_base, dt, pad_vel)
     return mode, None
 
@@ -161,13 +225,15 @@ def _rewrite_wrist_caches(
         wp_f = wrist_root / f"wrist_poses_{side}" / f"{seq}.npz"
         wr = np.load(wp_f)
         pos, quat = wr["positions"].astype(np.float64), wr["quaternions"].astype(np.float64)
+        if P_base < P and (mode == "rewrite" or side not in sides_repaired):
+            pos, quat = _hold(pos, P - P_base), _hold(quat, P - P_base)
         bwp = wp_f.with_suffix(WRIST_SIDECAR_SFX)
         if not bwp.exists():
             shutil.copy2(wp_f, bwp)
         if side in sides_repaired:
             rp, rq, f_rep, off = starts[side]
-            tgt_p = pos[P_base] if mode == "rewrite" else pos[0]
-            tgt_q = quat[P_base] if mode == "rewrite" else quat[0]
+            tgt_p = pos[P] if mode == "rewrite" else pos[0]
+            tgt_q = quat[P] if mode == "rewrite" else quat[0]
             blend_pos = np.array([rp + (tgt_p - rp) * a for a in a_grid])
             blend_quat = np.array([_slerp(rq, tgt_q, float(a)) for a in a_grid])
             A, b, _res = fits[side]
@@ -179,72 +245,53 @@ def _rewrite_wrist_caches(
                 npos = np.vstack([blend_pos, pos])
                 nquat = np.vstack([blend_quat, quat])
             Ainv = np.linalg.inv(A)
-            for k in range(P):
-                new_qpos[k, off : off + 3] = (
-                    (Ainv @ (blend_pos[k] - b)) if mode == "rewrite" else new_qpos[k, off : off + 3]
-                )
-            if mode == "prepend":
-                qwrist = np.array([Ainv @ (blend_pos[k] - b) for k in range(P)])
-                blend[:, off : off + 3] = qwrist
+            rows = new_qpos if mode == "rewrite" else blend
+            rows[:P, off : off + 3] = np.array([Ainv @ (blend_pos[k] - b) for k in range(P)])
             if RT.turns(sides_repaired[side]["_internal"][0]):
                 rows, q_old = (new_qpos[:P], quat[:P]) if mode == "rewrite" else (blend, np.repeat(quat[0:1], P, 0))
                 sides_repaired[side][RT.ROOT_ROT] = RT.turn_rows(
                     data_root / seq, off, side, HC.name, rows, q_old, blend_quat, blend_pos
                 )
             np.savez(wp_f, positions=npos.astype(np.float32), quaternions=nquat.astype(np.float32))
-        elif mode == "prepend":
-            np.savez(
-                wp_f,
-                positions=np.vstack([np.repeat(pos[0:1], P, 0), pos]).astype(np.float32),
-                quaternions=np.vstack([np.repeat(quat[0:1], P, 0), quat]).astype(np.float32),
-            )
+        elif P_base < P:
+            np.savez(wp_f, positions=pos.astype(np.float32), quaternions=quat.astype(np.float32))
 
 
-def _write_trees(d, kin, npz, qpos, qvel, new_qpos, blend, mode, P) -> None:
-    """write_in_place step: the main kinematic npz, and in prepend mode the sidecars on the same frame axis."""
-    # main npz
+def _write_trees(d, kin, npz, qpos, qvel, new_qpos, blend, mode, added) -> None:
+    """Anvil: the existing hold is already in every sidecar. Shift only by the missing rows."""
+    T = len(qpos)
     out = {k: npz[k] for k in npz.files}
-    if mode == "rewrite":
-        out["qpos"] = new_qpos  # qvel/rollout/contact keep their length and pad
-    else:
-        T = qpos.shape[0]
-        out["qpos"] = np.vstack([blend, qpos])
-        out["qvel"] = np.vstack([np.zeros((P, qvel.shape[1]), qvel.dtype), qvel])
-        for k in ("qpos_rollout", "contact", "contact_pos"):
+    out["qpos"] = new_qpos if mode == "rewrite" else np.vstack([blend, qpos])
+    if added:
+        out["qvel"] = np.vstack([np.zeros((added, qvel.shape[1]), qvel.dtype), qvel])
+        for k in ("qpos_rollout", "contact", "contact_pos", *_extra_keys(out)):
             if k in out and getattr(out[k], "ndim", 0) >= 1 and out[k].shape[0] == T:
-                out[k] = np.concatenate([np.repeat(out[k][0:1], P, 0), out[k]], 0)
-        _pad_artic_sidecars(out, d, P, T)
+                out[k] = _hold(out[k], added)
+        _pad_artic_sidecars(out, d, added, T)
     np.savez(kin, **out)
-    if mode == "prepend":
-        # Pad sync: the sidecars that share the same frame axis (the marker blocks an idempotent re-run)
-        T = qpos.shape[0]
+    if added:
         for f in ("contact_mano_right.npz", "contact_mano_left.npz"):
             sfp = d / "0" / f
             if sfp.exists():
-                z = np.load(sfp, allow_pickle=True)
-                zz = {
-                    k: (
-                        np.concatenate([np.repeat(z[k][0:1], P, 0), z[k]], 0)
-                        if getattr(z[k], "ndim", 0) >= 1 and abs(z[k].shape[0] - T) <= 4
-                        else z[k]
-                    )
-                    for k in z.files
-                }
+                with np.load(sfp, allow_pickle=True) as z:
+                    zz = {
+                        k: _hold(a, added) if getattr(a, "ndim", 0) >= 1 and abs(a.shape[0] - T) <= 4 else a
+                        for k, a in z.items()
+                    }
                 np.savez(sfp, **zz)
-        rfp = d / "0/trajectory_ikrollout.npz"
-        if rfp.exists():
-            z = np.load(rfp, allow_pickle=True)
-            zz = {k: z[k] for k in z.files}
-            for k in ("qpos", "qpos_rollout", "qvel", "contact", "contact_pos"):
-                if k in zz and getattr(zz[k], "ndim", 0) >= 1 and abs(zz[k].shape[0] - T) <= 4:
-                    zz[k] = np.concatenate([np.repeat(zz[k][0:1], P, 0), zz[k]], 0)
-            if "qpos" in zz:
-                zz["qpos"] = out["qpos"]
-            np.savez(rfp, **zz)
+    if (added or HC.motor_caps_rad_s) and (d / "0/trajectory_ikrollout.npz").exists():
+        _write_ikrollout(added, T, d, out["qpos"], out["qvel"], d)
+
+
+def _rollout_keys(arrays, tree):
+    keys = ["qpos", "qpos_rollout", "qvel", "contact", "contact_pos"]
+    if HC.motor_caps_rad_s:
+        keys += _extra_keys(arrays) + QL.read(str(tree), nq=None).artic_npz_keys()
+    return keys
 
 
 def _write_markers(d, seq, sides_repaired, mode, P, P_base, dt, pad_vel) -> None:
-    """write_in_place step: F0_REPAIR_INPLACE.json, and in prepend mode the F0_REPAIR.json the overlay reads."""
+    """Write the repair ledger and keep the overlay offset in sync with the total pad length."""
     meta = {
         "hand": HC.name,
         "mode": mode,
@@ -259,28 +306,20 @@ def _write_markers(d, seq, sides_repaired, mode, P, P_base, dt, pad_vel) -> None
             "the overlay reads the frames shifted by the P of F0_REPAIR(_INPLACE)."
         ),
     }
+    # Anvil: the overlay reads the total offset. Replace the marker without writing through a hard link.
+    if mode == "prepend" or P_base < P:
+        marker = d / "F0_REPAIR.json"
+        if mode == "rewrite":
+            meta["note"] = "Extended hold: P is the total pad, P_base the previous hold. MANO offset = P."
+            baseline = json.loads(marker.read_text())
+        else:
+            baseline = {"source": seq, "design": "inplace_prepend_v6"}
+        baseline.update(n_blend_effective=P, pad_new=P - P_base, pad_baseline=P_base, dt=dt)
+        tmp = marker.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(baseline, indent=1))
+        tmp.replace(marker)
     with open(d / "F0_REPAIR_INPLACE.json", "w") as fout:
         json.dump(meta, fout, indent=1)
-    # Consumption contract: the render overlay and evaluation use n_blend_effective from
-    # F0_REPAIR.json to read the MANO frames pulled back by P. A prepend-mode
-    # tree had no such file, so it is created here (for rewrite the P of the existing file still
-    # holds).
-    if mode == "prepend":
-        # The base tree records no pad of its own (pad_baseline 0, the bake's record schema) — the total pad
-        # the overlay reads is this P.
-        with open(d / "F0_REPAIR.json", "w") as fh:
-            json.dump(
-                {
-                    "source": seq,
-                    "design": "inplace_prepend_v6",
-                    "n_blend_effective": int(P),
-                    "pad_new": int(P),
-                    "pad_baseline": 0,
-                    "dt": dt,
-                },
-                fh,
-                indent=1,
-            )
 
 
 def _pad_length(dt, n_blend, qpos, seq, sides_repaired, wrist_root, tree):
@@ -296,16 +335,9 @@ def _pad_length(dt, n_blend, qpos, seq, sides_repaired, wrist_root, tree):
     #   * The UNREPAIRED hand and BOTH objects hold STILL at their original frame-0 pose
     #     for the P pad frames (not slow-motion) — they simply start 0.4 s later.
     #   * MANO is untouched; its sbs video gets a 0.4 s freeze at composition time.
-    #   * P adapts UPWARD from the floor (scale rule): every sequence gets
-    #     the same closed-form check — P = max(floor, ceil(Δq/(v_lim·dt)), ceil(Δwrist/1cm)),
-    #     where Δq is over ALL finger joints (every registered hand is fully actuated, and
-    #     sim drives each joint with its own velocity-limited actuator, so the max over
-    #     joints is the binding number). No rollout is
-    #     needed — the pad is pure kinematics, so feasibility is decidable at write time.
+    #   * Anvil: _pad_steps uses motor limits for coupled hands and the legacy scalar otherwise.
     #     Hard cap 60 frames (1.2 s): needing more signals a pathological repair — FAIL loudly.
     P = int(n_blend)
-    F_CAP = HC.f_cap_rad_s * dt  # rad/frame (per-hand minimum applied velocity limit / stretch.SAFETY)
-    W_CAP = 0.010  # m/frame
     fits = {}
     for side, r in sides_repaired.items():
         dq, wpos0, wquat0, wR0, indep0, fingers0, off, _ = r["_internal"]
@@ -318,10 +350,11 @@ def _pad_length(dt, n_blend, qpos, seq, sides_repaired, wrist_root, tree):
             RT.root_axes(tree, off),
             where=f"{seq} [{side}]",
         )
-        d_f = float(np.abs(f_rep - fingers0).max())
         d_w = float(np.linalg.norm((wpos0 + dq[:3]) - wr0["positions"][0].astype(np.float64)))
-        P = max(P, int(np.ceil(d_f / F_CAP)), int(np.ceil(d_w / W_CAP)))
-    if P > 60:
+        P = max(P, _pad_steps(f_rep - fingers0, d_w, dt))
+    if HC.motor_caps_rad_s and P <= 0:
+        raise ValueError(f"[f0] {seq}: expected positive pad length, got {P}")
+    if P > PH.PAD_CAP:
         raise SystemExit(f"{seq}: {PH.pad_too_big(P)}, stopped")
     return P, fits
 
@@ -343,10 +376,14 @@ def _pad_rows(P, a_grid, dt, qpos, seq, sides_repaired, wrist_root):
         blend[:, off + 6 : off + HC.H] = f_rep[None, :] * (1 - a_grid)[:, None] + fingers0[None, :] * a_grid[:, None]
         # pad-segment velocity report (limits are NOT enforced here by design):
         wr0 = np.load(wrist_root / f"wrist_poses_{side}" / f"{seq}.npz")
-        pad_vel[side] = {
-            "finger_max_rad_s": round(float(np.abs(f_rep - fingers0).max()) / (P * dt), 3),
-            "wrist_m_s": round(float(np.linalg.norm(rp - wr0["positions"][0].astype(np.float64))) / (P * dt), 4),
-        }
+        d_w = float(np.linalg.norm(rp - wr0["positions"][0].astype(np.float64)))
+        if HC.motor_caps_rad_s:
+            pad_vel[side] = _motor_report(f_rep - fingers0, d_w, P * dt)
+        else:
+            pad_vel[side] = {
+                "finger_max_rad_s": round(float(np.abs(f_rep - fingers0).max()) / (P * dt), 3),
+                "wrist_m_s": round(d_w / (P * dt), 4),
+            }
     return blend, pad_vel, starts
 
 
@@ -420,11 +457,11 @@ def _write_ikrollout(P, T, dst, new_qpos, new_qvel, src):
     # always preferred.
     src_roll = src / "0/trajectory_ikrollout.npz"
     if src_roll.exists():
-        z = np.load(src_roll, allow_pickle=True)
-        zz = {k: z[k] for k in z.files}
-        for k in ("qpos", "qpos_rollout", "qvel", "contact", "contact_pos"):
-            if k in zz and getattr(zz[k], "ndim", 0) >= 1 and abs(zz[k].shape[0] - T) <= 4:
-                zz[k] = np.concatenate([np.repeat(zz[k][0:1], P, axis=0), zz[k]], axis=0)
+        with np.load(src_roll, allow_pickle=True) as z:
+            zz = dict(z)
+        for k in _rollout_keys(zz, src):
+            if P and k in zz and getattr(zz[k], "ndim", 0) >= 1 and abs(zz[k].shape[0] - T) <= 4:
+                zz[k] = _hold(zz[k], P)
         if "qpos" in zz:
             zz["qpos"] = new_qpos  # repaired frames win
         np.savez(dst / "0/trajectory_ikrollout.npz", **zz)
@@ -466,15 +503,16 @@ def write_outputs(seq: str, sides_repaired: dict, data_root: Path, wrist_root: P
     """Assemble <seq><suffix> tree + wrist caches for BOTH sides + placement sidecar."""
     src = data_root / seq
     dst = data_root / f"{seq}{suffix}"
-    dst.mkdir(parents=True, exist_ok=True)
-    (dst / "0").mkdir(exist_ok=True)
     npz = np.load(src / "0/trajectory_kinematic.npz", allow_pickle=True)
     qpos, qvel = npz["qpos"], npz["qvel"]
     T = qpos.shape[0]
     freq = float(npz["frequency"]) if "frequency" in npz.files else 50.0
     dt = 1.0 / max(freq, 1.0)
 
+    if HC.motor_caps_rad_s:
+        _check_timeline(seq, src, wrist_root, npz, 0)
     P, fits = _pad_length(dt, n_blend, qpos, seq, sides_repaired, wrist_root, src)
+    (dst / "0").mkdir(parents=True, exist_ok=True)
     a_grid = np.arange(P, dtype=np.float64) / P  # a=0 → repaired, a→1 → orig[0]
 
     blend, pad_vel, starts = _pad_rows(P, a_grid, dt, qpos, seq, sides_repaired, wrist_root)
@@ -486,7 +524,7 @@ def write_outputs(seq: str, sides_repaired: dict, data_root: Path, wrist_root: P
 
     out = {k: npz[k] for k in npz.files}
     out["qpos"], out["qvel"], out["qpos_rollout"] = new_qpos, new_qvel, new_roll
-    for k in ("contact", "contact_pos"):
+    for k in ("contact", "contact_pos", *_extra_keys(out)):
         arr = npz[k]
         out[k] = np.concatenate([np.repeat(arr[0:1], P, axis=0), arr], axis=0)
     _pad_artic_sidecars(out, src, P, T)
