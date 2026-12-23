@@ -16,14 +16,6 @@ from dexengine.core.paths import main_root as _data_root
 from dexengine.data import rules as _RR
 from dexengine.retarget.f0 import phrases as PH
 
-# The **dataset qpos layout** of a hand with coupled joints. It lives here because it is not the
-# robot spec (the registry) but the order in which the data carries the joints. Attaching a new
-# coupled hand adds one line here — `<hand_id>: (full right_* joint order, independent joints)` —
-# **and** a coupling expansion in HandCfg.expand. Empty: every registered hand is fully
-# actuated.
-QPOS_LAYOUT: dict[str, tuple[list[str], list[str]]] = {}
-
-
 _HS_CACHE = {}
 
 
@@ -110,34 +102,16 @@ class HandCfg:
         # Pad finger speed = the sim's applied limit (core.hands.finger_velocity_vector — the value retiming stretches
         # to and the gate measures against), slowest joint, with the retiming's safety factor (stretch.SAFETY).
         from dexengine.core import hands as _hands  # noqa: PLC0415
+        from dexengine.core.hands.helpers import coupled_finger_columns, finger_joint_order
         from dexengine.placement.retime import stretch as _VST
 
         vel = _hands.finger_velocity_vector(spec)
         self.f_cap_rad_s = float(min(vel)) / _VST.SAFETY
-        if QPOS_LAYOUT.get(hand):
-            # Hand with coupled joints: the dataset qpos carries **every joint** (H of them) and
-            # only some of them are independently driven. That arrangement is not the robot spec
-            # but the **dataset layout**, so it is not in the registry — it is written per hand
-            # here in QPOS_LAYOUT.
-            order, indep = QPOS_LAYOUT[hand]
-            self.order = list(order)  # full right_* joint names
-            self.indep_idx = [self.order.index(f) for f in indep]
-            self._joint_full = list(order)
-            self._palm = spec.urdf_palm_frame_right
-        elif getattr(spec, "coupled_joint_names_right", ()):
-            # Coupled joints exist but there is no QPOS_LAYOUT entry — treating the hand as fully
-            # actuated rolls on silently with the joint count (H) and the order both wrong. An
-            # unknown input dies loudly.
-            raise SystemExit(
-                f"[f0] hand '{hand}' has {len(spec.coupled_joint_names_right)} coupled joints but "
-                f"repair.QPOS_LAYOUT has no dataset qpos layout for it — add one line to QPOS_LAYOUT"
-            )
-        else:
-            # Fully actuated (0 coupled): the joint names are the order.
-            self._joint_full = list(spec.finger_joint_names_right)  # the full right_* names
-            self.order = self._joint_full
-            self.indep_idx = list(range(len(self._joint_full)))
-            self._palm = spec.urdf_palm_frame_right
+        # Anvil: HandSpec validates the full qpos order. The solve only moves the motors.
+        self.order = list(finger_joint_order(spec))
+        self.indep_idx = [self.order.index(name) for name in spec.finger_joint_names_right]
+        self._coupled = coupled_finger_columns(spec)
+        self._palm = spec.urdf_palm_frame_right
         self.n_f = len(self.order)
         self.n_indep = len(self.indep_idx)
         self.nd = 6 + self.n_indep
@@ -185,19 +159,17 @@ class HandCfg:
         return self._palm if side == "right" else self._palm.replace("right_", "left_", 1)
 
     def expand(self, indep):
-        """Independent joints → all finger joints (coupling expanded).
-
-        Every registered hand is fully actuated (independent == all), so this is the identity.
-        A coupled hand needs its own expansion here; none is registered, so
-        die rather than pass a
-        short vector on as if it were the full one."""
-        if self.n_indep != self.n_f:
-            raise NotImplementedError(
-                f"[frame0_repair] hand '{self.name}' has coupled joints (independent {self.n_indep} < all "
-                f"{self.n_f}) but "
-                "HandCfg.expand has no coupling expansion"
-            )
-        return np.asarray(indep, float)
+        """Expand one motor pose into the finger block of qpos for collision checks and output."""
+        indep = np.asarray(indep, float)
+        if not self._coupled:
+            return indep
+        if indep.shape != (self.n_indep,):
+            raise ValueError(f"[f0] {self.name}: expected {self.n_indep} motors, got shape {indep.shape}")
+        full = np.empty(self.n_f)
+        full[self.indep_idx] = indep
+        for joint, motor, ratio in self._coupled:
+            full[joint] = ratio * full[motor]
+        return full
 
     def data_root(self, dataset: str) -> Path:
         return _data_root() / f"data/{dataset}/trajectories_gen/{self.spec_dir}"
