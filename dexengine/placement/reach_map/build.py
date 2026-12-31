@@ -289,7 +289,7 @@ def _build_pool_layers(torch, DEV, a, R_atoms, DT, nz, out, axes, ik, sel_arm, E
     return 0
 
 
-def _link_groups(a, _names):
+def _link_groups(a, _names, ee):
     """Links that get the arm and the hand height checks (readers set the thresholds): the arm's links by its ArmSpec
     reach_clearance_links (elbow to forearm = arm · wrist = hand), and the hand links whose name holds
     ``<side>_hand`` or ``palm``. A class left empty dies (the spec does not describe this chain)."""
@@ -304,6 +304,9 @@ def _link_groups(a, _names):
         """'arm' (elbow~forearm, strict penetration check) / 'hand' (wrist and below, contact allowed) / None"""
         if nm in index:
             return index[nm]
+        # Anvil: include the Inspire F1 palm in hand clearance.
+        if a.hand == "inspire_f1" and nm == ee:
+            return "hand"
         if f"{a.side}_hand" in nm or "palm" in nm:
             return "hand"
         return None
@@ -424,7 +427,7 @@ def main() -> int:
     # the min makes the condition cut away everything.
     with torch.no_grad():
         _names = list(ik.chain.forward_kinematics(ik.mid.unsqueeze(0), end_only=False).keys())
-    sel_arm, sel_hand = _link_groups(a, _names)
+    sel_arm, sel_hand = _link_groups(a, _names, ee)
 
     rot, p_base = _sample_wrists(wrist_dir, Rotation, rz, palm_off, DESK, base_xyz)
     # widened around the wrist cloud: ±0.45 m in x and y, 0.18 m down and 0.46 m up
