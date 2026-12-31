@@ -12,6 +12,7 @@ import numpy as np
 
 from dexengine.core import hands as HR
 from dexengine.core import qpos_layout
+from dexengine.placement.collision import hand_surface
 
 WRIST_DIM = 6  # virtual wrist 6 before the hand block
 
@@ -47,7 +48,9 @@ class HandLayout:
         lay = qpos_layout.read(str(tree_dir))
         self.H = int(lay.hand_qpos_dim)
         self.nq = int(lay.nq)
-        self.nF = int(self.spec.n_fingers)
+        # Anvil: the finger block includes coupled joints as well as motors.
+        self.finger_names = {s: hand_surface.finger_names(self.hand, s) for s in ("right", "left")}
+        self.nF = len(self.finger_names["right"])
         self.finger_off = self.H - self.nF
         if self.finger_off != WRIST_DIM:
             raise ValueError(
@@ -61,7 +64,6 @@ class HandLayout:
             raise ValueError(f"{tree_dir}: cross-repair needs a two-hand tree — hands={self.hands}")
         self.obj = {s: (int(lay.main[s]) if s in lay.main else None) for s in ("right", "left")}
         self._object_layout(lay, tree_dir, ti)
-        self.finger_names = {"right": tuple(self.spec.finger_joint_names_right), "left": tuple(self.spec.left())}
         self.tips = tuple(self.spec.tip_body_names_right)
         # The finger slot of a link name is computed, never assumed: split the tips on `_`; the column whose values all
         # differ is the finger (the first token only works for wuji · sharpa — DG-5F-S tips are `link_1_4 … link_5_4`).
