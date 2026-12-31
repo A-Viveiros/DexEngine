@@ -40,8 +40,8 @@ def coupled_finger_columns(spec: HandSpec) -> tuple[tuple[int, int, float], ...]
 def finger_velocity_applied(spec: HandSpec) -> dict[str, float] | float:
     """The joint-speed limit the sim applies: ``finger_velocity`` × ``finger_velocity_peak_scale``, same shape.
     **The one reader** of that scale — the finger actuator, the fingertip-force oracle and the data pipeline (retiming
-    stretches the reference to this limit, the gate measures against it, f0 repair sizes its pads by it — all through
-    ``finger_velocity_vector``) read the same value, so a reference the data pipeline calls feasible is feasible in
+    stretches the reference to this limit, the gate measures against it, f0 repair sizes its pads by it)
+    read the same value, so a reference the data pipeline calls feasible is feasible in
     the sim."""
     s = float(spec.finger_velocity_peak_scale)
     ov = dict(spec.finger_velocity_peak_scale_overrides)
@@ -73,9 +73,15 @@ def per_joint(value, names) -> tuple[float, ...]:
 
 
 def finger_velocity_vector(spec: HandSpec) -> tuple[float, ...]:
-    """The applied finger speed limit (rad/s) per joint of ``finger_joint_names_right`` (the tree's finger-block
-    order; left uses the same order) — the vector retiming, the gate and f0 repair budget with."""
-    return per_joint(finger_velocity_applied(spec), spec.finger_joint_names_right)
+    """Anvil: applied speed limits (rad/s) in full finger qpos order, shared by both sides."""
+    motors = per_joint(finger_velocity_applied(spec), spec.finger_joint_names_right)
+    if not spec.coupled_joint_names_right:
+        return motors
+
+    limit = dict(zip(spec.finger_joint_names_right, motors, strict=True))
+    order = finger_joint_order(spec)
+    limit.update({order[c]: abs(ratio) * limit[order[m]] for c, m, ratio in coupled_finger_columns(spec)})
+    return tuple(limit[name] for name in order)
 
 
 def finger_effort_applied(spec: HandSpec) -> dict[str, float] | float:
